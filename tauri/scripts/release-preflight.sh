@@ -53,13 +53,15 @@
 # macOS keys of latest.json), its draft is not a prerelease (GitHub's releases/latest must find it once Francesco
 # publishes it) and its notes say «Not Apple-signed». decision.json gains `unsignedMacUpdates` after the T30b keys,
 # the step outputs gain it last. Windows is unaffected: its updater still needs Authenticode.
+# T35c (review L3): the opt-in plus an unsigned Windows installer (a prerelease draft) fails, unless the variable
+# RELEASE_OPT_IN_PRERELEASE is exactly `true` (then only the warning).
 # TAURI_CONF overrides the file (the smoke's fixtures; CARGO_TOML is no longer read). No secret value is read,
 # printed or written.
 set -euo pipefail
 here=${0:A:h}
 TAURI_CONF=${TAURI_CONF:-$here/../src-tauri/tauri.conf.json}
 UNSIGNED_NOTE='Unsigned build: not for distribution'
-UNSIGNED_UPDATES_NOTE='Not Apple-signed (ad-hoc build), not for distribution: the first install needs «Open Anyway» in System Settings › Privacy & Security; later updates arrive in the app, verified by the Tauri updater key'
+UNSIGNED_UPDATES_NOTE='Not Apple-signed (ad-hoc build), not for distribution: the first install needs «Open Anyway» in System Settings › Privacy & Security; later updates arrive in the app, verified by the Tauri updater key; each update changes the app'"'"'s ad-hoc code identity, so macOS may ask again for Keychain access (MCP secrets) and for folder or automation permissions'
 WINDOWS_UNSIGNED_NOTE='Windows installer unsigned: not for distribution'
 
 die() { print -u2 -r -- "release-preflight: $*"; exit 1 }
@@ -123,6 +125,11 @@ check)
   [[ $wauth != none ]] && yes HAS_TAURI_SIGNING_PRIVATE_KEY && [[ -n ${TAURI_UPDATER_PUBKEY:-} ]] && wupdater=true
   wunsigned=false
   [[ $wbuild == true && $wauth == none ]] && wunsigned=true
+  # T35c (review L3): the opt-in with an unsigned Windows installer makes the draft a prerelease, which GitHub's
+  # releases/latest ignores: the installed Macs would never see it. Refused unless RELEASE_OPT_IN_PRERELEASE is `true`.
+  if [[ $umac == true && $wunsigned == true && ${RELEASE_OPT_IN_PRERELEASE:-} != true ]]; then
+    die "RELEASE_UNSIGNED_MAC_UPDATES=true with an unsigned Windows installer (RELEASE_WINDOWS=true, no Authenticode) makes the draft a prerelease, which installed apps never see: set RELEASE_WINDOWS to false or unset, or the variable RELEASE_OPT_IN_PRERELEASE=true to build it anyway"
+  fi
 
   /usr/bin/env python3 -I - $out $want $tag $sign $notarize $updater $unsigned $latest $ENDPOINT "$UNSIGNED_NOTE" $repo \
     $wbuild $wauth $wupdater $wunsigned "$WINDOWS_UNSIGNED_NOTE" $TAURI_CONF $umac "$UNSIGNED_UPDATES_NOTE" <<'PY'

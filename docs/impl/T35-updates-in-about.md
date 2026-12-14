@@ -42,8 +42,10 @@ unsigned build» (`release-preflight.sh`, review fix S3). Windows is unchanged: 
    (`platform`), tested on a `/tmp` fixture. A Cortex started from a translocated path (run from Downloads without
    moving it) cannot be replaced: About says so and offers no Download. Same for a bundle in a folder the user
    cannot write (e.g. `/Applications` owned by another admin): the plugin would ask for an administrator through
-   `run_on_main_thread`, but Cortex installs on the main thread (end of the quit path, or at launch), so that
-   prompt could never run. The install path checks again and deletes the kept update instead of hanging.
+   `run_on_main_thread`. *Corrected in T35c (review L6):* that call does run from the main thread (synchronously;
+   `EventLoopClosed` once the loop is gone), so it would not hang; Cortex refuses because the password prompt would
+   appear unannounced during a quit or before the window. `replaceable` checks write access only: an ACL deny,
+   `uchg` or App Management can still reach the prompt. The install path checks again and deletes the kept update.
 6. **About (I34).** An in-app About view replaces the native panel on both systems (custom menu item: app submenu
    on macOS, Help on Windows). It shows `0.2.0 · <commit> · <build date>`, the update state, the available version
    with its notes, **Download** (progress, **Cancel**), then **Restart now** / **Later**. The rail dot opens About.
@@ -56,11 +58,16 @@ unsigned build» (`release-preflight.sh`, review fix S3). Windows is unchanged: 
    newer, or does not verify, is deleted, not installed. Debug builds give it to the recorder instead.
 8. **Cancel.** The download runs in its own task; Cancel aborts it. The plugin keeps the download in memory, so
    nothing is left on disk; the state goes back to «Update available».
-9. **Inert build.** No updater config: About says «Updates are not available in this build (no updater key).», no
+9. **Inert build.** No updater config: About says «Updates are not enabled in this build.» (T35c, review L2), no
    Download, no timer, no request. A build with the opt-in says «Updates from GitHub (not Apple-signed)».
 10. **Unchanged.** Check at launch + every 6 h + «Check for updates»; signature check by the plugin with
     `requireSignedVersion`; the data folder is never touched by the update path; Restart now asks no confirmation
     (terminals go back to «Paused · restart», as on any quit).
+11. **Code identity (T35c, review M3).** An ad-hoc build's designated requirement is its cdhash, so every in-app
+    update changes Cortex's code identity: Keychain items (the MCP secrets) and privacy grants (Files & Folders,
+    Automation) may prompt again. README, this spec and the opt-in release notes line say so. In a build an
+    update installed, `errSecAuthFailed` / `errSecInteractionNotAllowed` read «Keychain access was reset by the
+    update: allow it again.». Developer ID is the real fix (deferred).
 
 ## 2. Acceptance
 
@@ -84,3 +91,22 @@ outside the data folder, Later, Restart now → recorder).
 - Never `~/wip/teamsystem/second-me`, the real `~/.claude`, the Keychain or a running Cortex.
 - Windows never gets the updater without Authenticode. Local builds stay inert.
 - Not tested here: a real release, a real download from GitHub, a real install and relaunch (say so in the report).
+
+## 4. T35c: review fixes (`/tmp/cortex-T35-review.md`)
+
+- **H1** `stamp-version.py` matches on LF and writes each file back with its own line ending; `.gitattributes`
+  keeps `*.toml *.lock *.json` LF; smoke-t25b stamps CRLF copies too.
+- **M1** Only the instance holding the data folder's lock downloads or installs (a read-only one says «Another
+  Cortex is open on this data folder: update from that one.»); at quit the install runs before the lock is
+  released. `update.json` records the bundle the Download was made from; another bundle leaves it alone.
+- **M2** README «First real update of an ad-hoc build, by hand» (S7b): the opt-in path on a throwaway fork.
+- **M3** §1.11.
+- **L1** A failed install writes `last-install-error` in the stage folder; About shows it once after the relaunch.
+- **L3** The opt-in with an unsigned Windows installer fails the preflight unless `RELEASE_OPT_IN_PRERELEASE=true`.
+- **L4** A kept update not newer than the bundle on disk (`CFBundleShortVersionString`) is deleted.
+- **L5** Debug builds without `CORTEX_UPDATE_DIR` use `<app cache dir>/updates-dev`.
+- **L6** §1.5 corrected (docs only, the refusal stays).
+- **L7** The notes are plain text under «Release notes · from GitHub, not verified».
+- **N1** The `.sig` version check is anchored. **N2** The dead `disabled` is gone; `checking` and `failed` are tested.
+  **N3** The stamp step runs after the caches. **N4** `sign` compares the variable byte for byte.
+  **N6** smoke-t25a `launch-older` (0.0.9) and `launch-other-bundle`. Not done: N5, N7.

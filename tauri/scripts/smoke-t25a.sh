@@ -24,6 +24,8 @@
 # default run kept (no server): `launch` (verified again and recorded before the window), `launch-tampered` (one
 # byte flipped, its sha256 in update.json updated so only the signature can refuse it: deleted, not recorded) and
 # `launch-old` (its manifest says 0.1.0, not newer than the app: deleted).
+# T35c: `launch-older` (0.0.9, strictly older: deleted; review N6) and `launch-other-bundle` (update.json names another
+# copy's bundle: left alone; review M1). The instance lock is held in every run (the launch installs only then).
 set -u
 cd "${0:A:h}/.."
 BIN=src-tauri/target/debug/cortex-tauri
@@ -213,7 +215,9 @@ run cancel $S-cancel
 [[ $line == '{"smoke":"ok","variant":"cancel","found":"0.1.1","cancelled":true,"state":"recorded","recorded":1,"kept":false,"dataChanged":false}' ]] || { echo "  FAILED: unexpected line (cancel)"; fail=1 }
 grep -qx cancelled $W/requests.log 2>/dev/null || echo "updates (cancel): the server did not see the connection drop (the download may have been buffered)"
 # The launches, each on a copy of what the default run kept.
-for v in launch launch-tampered launch-old; do
+# T35c: launch-older (0.0.9, strictly older than the app's 0.1.0: review N6); launch-other-bundle (kept by another copy
+# of Cortex: left alone, review M1).
+for v in launch launch-tampered launch-old launch-older launch-other-bundle; do
   rm -rf $S-$v && cp -R $W/kept $S-$v
   case $v in
     launch-tampered) /usr/bin/python3 -I - $S-$v <<'PY'
@@ -232,10 +236,29 @@ j = json.load(open(p)); j["version"] = "0.1.0"; j["manifest"]["version"] = "0.1.
 json.dump(j, open(p, "w"))
 PY
     ;;
+    launch-older) /usr/bin/python3 -I - $S-$v <<'PY'
+import json, os, sys
+p = os.path.join(sys.argv[1], "update.json")
+j = json.load(open(p)); j["version"] = "0.0.9"; j["manifest"]["version"] = "0.0.9"
+json.dump(j, open(p, "w"))
+PY
+    ;;
+    launch-other-bundle) /usr/bin/python3 -I - $S-$v <<'PY'
+import json, os, sys
+p = os.path.join(sys.argv[1], "update.json")
+j = json.load(open(p)); assert j.get("bundle") is None, j.get("bundle"); j["bundle"] = "/Applications/Elsewhere/Cortex Tauri.app"
+json.dump(j, open(p, "w"))
+PY
+    ;;
   esac
   run $v $S-$v
   want=0; [[ $v == launch ]] && want=1
-  [[ $line == "{\"smoke\":\"ok\",\"variant\":\"$v\",\"recorded\":$want,\"kept\":false,\"dataChanged\":false}" ]] || { echo "  FAILED: unexpected line ($v)"; fail=1 }
-  [[ -e $S-$v/update.bin || -e $S-$v/update.json ]] && { echo "  FAILED: $v left the kept update"; fail=1 }
+  kept=false; [[ $v == launch-other-bundle ]] && kept=true
+  [[ $line == "{\"smoke\":\"ok\",\"variant\":\"$v\",\"recorded\":$want,\"kept\":$kept,\"dataChanged\":false}" ]] || { echo "  FAILED: unexpected line ($v)"; fail=1 }
+  if [[ $kept == true ]]; then
+    cmp -s $S-$v/update.bin $W/kept/update.bin || { echo "  FAILED: $v touched another copy's kept update"; fail=1 }
+  else
+    [[ -e $S-$v/update.bin || -e $S-$v/update.json ]] && { echo "  FAILED: $v left the kept update"; fail=1 }
+  fi
 done
 exit $fail

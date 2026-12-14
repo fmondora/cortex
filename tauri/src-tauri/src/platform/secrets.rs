@@ -16,6 +16,29 @@ pub enum StoreError {
 
 pub use imp::{delete, get, set, CREDENTIAL_MANAGER, STORE_NAME};
 
+/// T35c (review M3): what a Keychain refusal says when this build was installed by an in-app update of an
+/// ad-hoc build. Its code identity (the cdhash) changed, so the items' access lists no longer trust it.
+pub const RESET_BY_UPDATE: &str = "Keychain access was reset by the update: allow it again.";
+/// `errSecAuthFailed`, `errSecInteractionNotAllowed`: the user denied the prompt, or no prompt could show.
+const RESET_CODES: [i64; 2] = [-25293, -25308];
+
+static AFTER_UPDATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set once at launch: this ad-hoc build was installed by an in-app update.
+pub fn set_after_update(on: bool) {
+    AFTER_UPDATE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether a store error is the Keychain refusing a build an update installed (macOS only). Pure on its inputs.
+pub fn reset_by_update(e: StoreError, after_update: bool) -> bool {
+    after_update && !CREDENTIAL_MANAGER && matches!(e, StoreError::Os(c) if RESET_CODES.contains(&c))
+}
+
+/// [`reset_by_update`] with this launch's flag.
+pub fn reset_by_this_update(e: StoreError) -> bool {
+    reset_by_update(e, AFTER_UPDATE.load(std::sync::atomic::Ordering::SeqCst))
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::StoreError;
@@ -176,5 +199,23 @@ mod windows_tests {
         super::delete(&service, account).unwrap();
         assert_eq!(super::get(&service, account), Ok(None));
         super::delete(&service, account).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+
+    /// T35c (review M3): only errSecAuthFailed / errSecInteractionNotAllowed, only after an update, only on the
+    /// Keychain (the Windows Credential Manager's identity does not change with the installer).
+    #[test]
+    fn a_keychain_refusal_after_an_update_says_the_update_reset_it() {
+        for code in [-25293, -25308] {
+            assert_eq!(reset_by_update(StoreError::Os(code), true), !CREDENTIAL_MANAGER);
+            assert!(!reset_by_update(StoreError::Os(code), false));
+        }
+        assert!(!reset_by_update(StoreError::Os(-25300), true));
+        assert!(!reset_by_update(StoreError::Unavailable, true));
+        assert!(RESET_BY_UPDATE.contains("allow it again"));
     }
 }

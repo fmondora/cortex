@@ -1,7 +1,7 @@
 // Fake data only for the tests: no fake data lives in the app's code.
 import { vi } from 'vitest'
 import type { FileDropEvent, IpcClient, OnChatEvent, OnSessionLog } from '../ipc/client'
-import type { Attachment, AttachOutcome, UpdateView } from '../ipc/types'
+import type { Attachment, AttachOutcome, TerminalBrains, UpdateView } from '../ipc/types'
 import type { BotConfig, CreateChatOpts, BotDraft, BotView, Capability, ProjectQueue, RealDataStatus } from '../ipc/types'
 import { useBots } from '../state/bots'
 import { CORTEX_PLACE, isCortexMessage, placeOf } from '../chat/cortexRoute'
@@ -209,6 +209,46 @@ export const DIFF: SessionDiff = {
   added: 2,
   removed: 0,
   text: '1 file · +2 −0',
+}
+
+/** T36: the picker's brains in the tests: one per state, with the fixes Rust writes. */
+export const BRAINS: TerminalBrains = {
+  brains: [
+    { program: 'shell', label: 'Shell', state: 'ready', reason: null, fix: null, models: [], profiles: [{ id: 'default', label: 'Default', user: false }], defaultProfile: 'default' },
+    {
+      program: 'claude',
+      label: 'Claude Code',
+      state: 'ready',
+      reason: null,
+      fix: null,
+      models: ['fable', 'opus', 'sonnet'],
+      profiles: [
+        { id: 'readOnly', label: 'Read', user: false },
+        { id: 'plan', label: 'Plan', user: false },
+        { id: 'edit', label: 'Edit', user: false },
+        { id: 'full', label: 'Full', user: false },
+        { id: 'user:work', label: 'work', user: true },
+      ],
+      defaultProfile: 'full',
+    },
+    {
+      program: 'codex',
+      label: 'Codex',
+      state: 'needsSignIn',
+      reason: 'Not signed in.',
+      fix: { kind: 'signIn', text: 'Once, in a Shell terminal: codex login' },
+      models: [],
+      profiles: [
+        { id: 'default', label: 'Default', user: false },
+        { id: 'user:fast', label: 'fast', user: true },
+      ],
+      defaultProfile: 'default',
+    },
+    { program: 'grok', label: 'Grok', state: 'notInstalled', reason: 'not found in PATH', fix: { kind: 'install', text: 'Install grok, or set CORTEX_GROK_PATH.' }, models: [], profiles: [{ id: 'default', label: 'Default', user: false }], defaultProfile: 'default' },
+    { program: 'qwen', label: 'Qwen Code', state: 'disabled', reason: 'The engine probe failed: no tool calls.', fix: { kind: 'why', text: 'Run scripts/probe-engines.sh again after fixing it.' }, models: [], profiles: [{ id: 'default', label: 'Default', user: false }], defaultProfile: 'default' },
+    { program: 'gemini', label: 'Gemini', state: 'ready', reason: null, fix: null, models: [], profiles: [{ id: 'default', label: 'Default', user: false }], defaultProfile: 'default' },
+  ],
+  areaDefault: null,
 }
 
 export const AGENTS: AgentInfo[] = [
@@ -752,6 +792,10 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     setTerminalMode: vi.fn(async (): Promise<TerminalInfo> => {
       throw { kind: 'notAvailable', message: 'no PTY in the tests' }
     }),
+    terminalBrains: vi.fn(async () => BRAINS),
+    switchTerminal: vi.fn(async (): Promise<TerminalInfo> => {
+      throw { kind: 'notAvailable', message: 'no PTY in the tests' }
+    }),
     writeTerminal: vi.fn(async () => undefined),
     resizeTerminal: vi.fn(async () => undefined),
     closeTerminal: vi.fn(async () => undefined),
@@ -1293,7 +1337,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     updaterStatus: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
     updaterWindowShown: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
     updaterCheck: vi.fn(async (): Promise<UpdateView> => {
-      throw { kind: 'notAvailable', message: 'Updates are not available in this build (no updater key).' }
+      throw { kind: 'notAvailable', message: 'Updates are not enabled in this build.' }
     }),
     updaterDownload: vi.fn(async (): Promise<UpdateView> => {
       throw { kind: 'notAvailable', message: 'There is no update to download.' }

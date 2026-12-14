@@ -1142,7 +1142,7 @@ impl ChatStore {
         workspace: ChatWorkspace,
         claude_session_id: &str,
     ) -> CortexResult<ChatSummary> {
-        self.create_linked_in_mode(project_id, title, workspace, claude_session_id, None, false)
+        self.create_linked_in_mode(project_id, title, workspace, claude_session_id, None, false, false)
     }
 
     /// T24a: like `create_linked`, with the mode the terminal's Claude was started in (`Some`): the
@@ -1158,6 +1158,7 @@ impl ChatStore {
         claude_session_id: &str,
         started_in: Option<ChatMode>,
         main_folder_write_confirmed: bool,
+        full_chosen: bool,
     ) -> CortexResult<ChatSummary> {
         self.gate.check()?;
         let pid = up(project_id);
@@ -1167,11 +1168,18 @@ impl ChatStore {
         let confirmed = started_in.is_some() && main_folder_write_confirmed;
         let wanted = started_in.unwrap_or_else(|| self.prefs().default_mode.unwrap_or_default());
         let mut mode = wanted;
-        // T33: Full is chosen in an open chat's menu, never carried in from a terminal record.
+        // T33: Full is chosen in an open chat's menu, never carried in from a terminal record. T36: except a
+        // terminal the user opened in Full (`full_chosen`), where the same rule holds: the area's confirmation
+        // in the main folder, never for bots.
         let mut reason = None;
+        let full_holds = full_chosen
+            && !self.bot_mode
+            && (!workspace.is_main() || full_mode::confirmed(&self.data_dir, &pid));
         if mode == ChatMode::Full {
-            mode = ChatMode::ReadOnly;
-            reason = Some(DOWNGRADE_NOT_HERE);
+            if !full_holds {
+                mode = ChatMode::ReadOnly;
+                reason = Some(DOWNGRADE_NOT_HERE);
+            }
         } else if mode.writes() && workspace.is_main() && !confirmed {
             mode = ChatMode::ReadOnly;
             reason = Some(DOWNGRADE_MAIN_FOLDER);

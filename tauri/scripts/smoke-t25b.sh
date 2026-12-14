@@ -73,8 +73,10 @@ run() {
   local rw=""; (( ${@[(Ie)NOWIN]} )) && rw=false; (( ${@[(Ie)WIN]} )) && rw=true
   # T35: OPTIN sets RELEASE_UNSIGNED_MAC_UPDATES=true; UMAC_VALUE sets any other value.
   local um=${UMAC_VALUE-}; (( ${@[(Ie)OPTIN]} )) && um=true
+  # T35c: PREOK sets RELEASE_OPT_IN_PRERELEASE=true (review L3); PREOK_VALUE sets any other value.
+  local po=${PREOK_VALUE-}; (( ${@[(Ie)PREOK]} )) && po=true
   env TAG=$tag REPOSITORY=${REPO_UNDER_TEST-fmondora/cortex} TAURI_CONF=${CONF_UNDER_TEST-$W/fx/tauri.conf.json} CARGO_TOML=$W/fx/Cargo.toml TAURI_UPDATER_PUBKEY=$pub \
-    RELEASE_WINDOWS=$rw RELEASE_UNSIGNED_MAC_UPDATES=$um GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
+    RELEASE_WINDOWS=$rw RELEASE_UNSIGNED_MAC_UPDATES=$um RELEASE_OPT_IN_PRERELEASE=$po GITHUB_OUTPUT=$d/github-output $has zsh $PRE check $d/out > $d/stdout 2> $d/stderr
   print -r -- $? > $d/code
 }
 code() { cat $W/runs/$1/code }
@@ -524,7 +526,16 @@ print -r -- x > $A/latest.json; print -r -- x > $A/Cortex-0.1.1-x64-setup.exe
 env $E zsh $PRE assets $o $A > /dev/null 2>&1 && no "$n: assets accepted a Windows installer"
 # Windows never gets an unsigned updater: the opt-in with RELEASE_WINDOWS=true builds the UNSIGNED installer, no .sig,
 # no Windows keys, and the draft becomes a prerelease again (with a warning); with a .pfx the Windows updater is T30's.
-t35 t35-win-unsigned true TAURI_SIGNING_PRIVATE_KEY PUBKEY WIN
+# T35c (review L3): without RELEASE_OPT_IN_PRERELEASE=true that combination fails, writing nothing; `TRUE` is not true.
+for v in - TRUE; do
+  n=t35-win-unsigned-refused-$v
+  if [[ $v == - ]]; then t35 $n true TAURI_SIGNING_PRIVATE_KEY PUBKEY WIN; else
+    UMAC_VALUE=true PREOK_VALUE=$v run $n v0.1.1 TAURI_SIGNING_PRIVATE_KEY PUBKEY WIN; (( t35runs++ )); fi
+  [[ $(code $n) != 0 ]] || no "$n: the opt-in with an unsigned Windows installer passed"
+  grep -q "RELEASE_OPT_IN_PRERELEASE=true" $W/runs/$n/stderr || no "$n: the refusal does not name the override"
+  [[ -e $W/runs/$n/out/decision.json ]] && no "$n: wrote a decision"
+done
+t35 t35-win-unsigned true TAURI_SIGNING_PRIVATE_KEY PUBKEY WIN PREOK
 n=t35-win-unsigned
 if [[ $(code $n) == 0 ]]; then
   [[ $(/usr/bin/python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["windows"]; print(d["unsignedMacUpdates"], w["build"], w["unsigned"], w["updater"], w["updaterArtifact"], d["prerelease"], d["releasePrerelease"])' $W/runs/$n/out/decision.json) == "True True True False None False True" ]] \
@@ -565,6 +576,24 @@ lock = json.load(open(f"{dst}/package-lock.json"))
 assert lock["version"] == v and lock["packages"][""]["version"] == v
 assert re.search(r'(?m)^\[package\]\nname = "cortex-tauri"\nversion = "%s"' % re.escape(v), open(f"{dst}/src-tauri/Cargo.toml").read())
 assert re.search(r'(?m)^name = "cortex-tauri"\nversion = "%s"' % re.escape(v), open(f"{dst}/src-tauri/Cargo.lock").read())
+PY
+# T35c (review H1): the same files with CRLF line endings (a Windows checkout with core.autocrlf=true): stamped,
+# and written back CRLF with only the version lines changed.
+C=$W/stamp-crlf; rm -rf $C; mkdir -p $C/src-tauri
+/usr/bin/python3 -I - . $C <<'PY' || no "stamp-version CRLF fixtures"
+import sys
+src, dst = sys.argv[1:]
+for f in ("package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"):
+    open(f"{dst}/{f}", "wb").write(open(f"{src}/{f}", "rb").read().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+PY
+/usr/bin/python3 -I scripts/stamp-version.py 0.2.0 $C > $W/stamp-crlf.out 2>&1 || no "stamp-version on CRLF failed: $(cat $W/stamp-crlf.out)"
+/usr/bin/python3 -I - $S $C <<'PY' > $W/stamp-crlf.check 2>&1 || no "stamp-version CRLF: $(tr '\n' ';' < $W/stamp-crlf.check)"
+import sys
+lf, crlf = sys.argv[1:]
+for f in ("package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"):
+    b = open(f"{crlf}/{f}", "rb").read()
+    assert b.count(b"\n") == b.count(b"\r\n"), (f, "a bare LF was written")
+    assert b.replace(b"\r\n", b"\n") == open(f"{lf}/{f}", "rb").read(), (f, "CRLF result differs from the LF one")
 PY
 for bad in 0.2 v0.2.0 0.2.0-beta 01.2.0; do
   cp -p $S/package.json $W/stamp.before
@@ -653,6 +682,9 @@ chk("secrets." not in json.dumps(pj), "release: publish references a secret")
 st = bj["steps"]
 names = [s_.get("name", s_.get("uses", "")) for s_ in st]
 pre = next(s_ for s_ in st if s_.get("id") == "pre")
+pre_env_ = pre.get("env", {})
+# T35c (review N1): how every updater .sig's version is checked (anchored: 1.2.3 must not match version:1.2.34).
+SIG_GREP = 'grep -qE "(^|[[:space:]])version:${VERSION//./\\\\.}([[:space:]]|$)"'
 # T30a: the Trusted Signing endpoint, account and profile are variables: their presence, not their value.
 VAR_PRESENCE = {"TRUSTED_SIGNING_ENDPOINT", "TRUSTED_SIGNING_ACCOUNT", "TRUSTED_SIGNING_PROFILE"}
 for k, v in pre["env"].items():
@@ -680,6 +712,10 @@ def fingerprint_t34(job):
             s_["env"] = {k: v for k, v in s_["env"].items() if k in ("TAG", "REPOSITORY", "TAURI_UPDATER_PUBKEY", "HAS_TAURI_SIGNING_PRIVATE_KEY") or k.startswith("HAS_APPLE")}
         if "run" in s_:
             s_["run"] = s_["run"].replace(' --config "$OUT/overlay-version.json"', "")
+            # T35c (review N1): the anchored version check, back to T34's prefix match.
+            s_["run"] = s_["run"].replace("          # T35c (review N1): the whole version, not a prefix (1.2.3 must not match version:1.2.34).\n", "")
+            s_["run"] = s_["run"].replace("# T35c (review N1): the whole version, not a prefix (1.2.3 must not match version:1.2.34).\n", "")
+            s_["run"] = s_["run"].replace(SIG_GREP, 'grep -q "version:$VERSION"')
             s_["run"] = s_["run"].replace('\nif [ "$UNSIGNED_MAC_UPDATES" = true ] && { [ "$OPT_IN" != true ] || [ "$HAS_CERT" = true ]; }; then echo "the build was made for unsigned macOS updates, this job does not opt in"; exit 1; fi', "")
         if s_.get("name") == "Same signing decision as the build":
             s_["env"].pop("UNSIGNED_MAC_UPDATES", None); s_["env"].pop("OPT_IN", None)
@@ -697,6 +733,9 @@ chk(next((s_ for s_ in bj["steps"] if s_.get("id") == "pre"), {}).get("env", {})
 stamp_i = next((i for i, s_ in enumerate(bj["steps"]) if "stamp-version.py" in s_.get("run", "")), None)
 npm_i = next((i for i, s_ in enumerate(bj["steps"]) if s_.get("run", "") == "npm ci"), None)
 chk(stamp_i is not None and npm_i is not None and stamp_i < npm_i, "release: build does not stamp the version before npm ci and the tests")
+# T35c (review N3): after the caches, whose keys hash the committed lockfiles.
+cache_is = [i for i, s_ in enumerate(bj["steps"]) if str(s_.get("uses", "")).startswith(("actions/cache@", "actions/setup-node@"))]
+chk(cache_is and stamp_i is not None and stamp_i > max(cache_is), "release: build stamps the version before its caches")
 bws_ = jobs.get("build-windows", {}).get("steps", [])
 wst = next((i for i, s_ in enumerate(bws_) if "stamp-version.py" in s_.get("run", "")), None)
 wct = next((i for i, s_ in enumerate(bws_) if "cargo test" in s_.get("run", "")), None)
@@ -705,7 +744,10 @@ sss = sj.get("steps", [])
 cs_ = next((s_ for s_ in sss if "codesign --force" in s_.get("run", "")), {})
 chk(cs_.get("if") == "needs.build.outputs.sign == 'true'", "release: codesign (Developer ID) not gated on sign")
 dec_ = next((s_ for s_ in sss if s_.get("name") == "Same signing decision as the build"), {})
-chk(dec_.get("env", {}).get("OPT_IN") == "${{ vars.RELEASE_UNSIGNED_MAC_UPDATES == 'true' }}" and "$UNSIGNED_MAC_UPDATES" in dec_.get("run", ""), "release: sign does not re-check the opt-in")
+# T35c (review N4): the raw value, compared byte for byte in the shell (an expression's == ignores case).
+chk(dec_.get("env", {}).get("OPT_IN") == "${{ vars.RELEASE_UNSIGNED_MAC_UPDATES }}" and '[ "$OPT_IN" != true ]' in dec_.get("run", "") and "$UNSIGNED_MAC_UPDATES" in dec_.get("run", ""), "release: sign does not re-check the opt-in byte for byte")
+# T35c (review L3): the preflight gets the explicit override for an opt-in prerelease.
+chk(pre_env_.get("RELEASE_OPT_IN_PRERELEASE") == "${{ vars.RELEASE_OPT_IN_PRERELEASE }}", "release: the preflight does not get RELEASE_OPT_IN_PRERELEASE")
 chk("release-preflight.sh check" in pre["run"], "release: preflight not called")
 build = next(s_ for s_ in st if "tauri -- build" in s_.get("run", ""))
 chk(names.index(pre.get("name")) < st.index(build), "release: build before preflight")
@@ -747,7 +789,8 @@ if key_steps:
     chk(ss.index(ks) > ss.index(nt), "release: updater signing before the staple")
     chk('signer sign --app-version "$VERSION"' in ks["run"], "release: the updater artifact is not signed with --app-version")
     chk('tar -czf' in ks["run"], "release: the stapled .app is not tarred in the signing step")
-    chk('grep -q "version:$VERSION"' in ks["run"], "release: .sig version not checked after signing")
+    # T35c (review N1): the whole version, anchored (1.2.3 must not match version:1.2.34).
+    chk(SIG_GREP in ks["run"], "release: .sig version not checked (anchored) after signing")
     signer = next(s_ for s_ in ss if "npm ci --ignore-scripts" in s_.get("run", ""))
     chk(ss.index(signer) < ss.index(ks), "release: the signer is not installed before the signing step")
 clean = next(s_ for s_ in ss if "delete-keychain" in s_.get("run", ""))
@@ -816,7 +859,7 @@ chk("cli-win32-x64-msvc" in signer_w.get("run", "") and "cli-darwin" not in sign
 # publish
 ps = pj["steps"]
 ghs = next(s_ for s_ in ps if "gh release create" in s_.get("run", ""))
-chk('grep -q "version:$VERSION"' in ghs["run"] and ghs["run"].index("version:$VERSION") < ghs["run"].index("gh release create"), "release: .sig version not checked before gh release create")
+chk(SIG_GREP in ghs["run"] and ghs["run"].index(SIG_GREP) < ghs["run"].index("gh release create"), "release: .sig version not checked (anchored) before gh release create")
 chk("--draft" in ghs["run"], "release: not a draft")
 chk("--prerelease" in ghs["run"] and "PRERELEASE" in ghs["run"], "release: prerelease not wired")
 lj = next(s_ for s_ in ps if "release-preflight.sh latest" in s_.get("run", ""))

@@ -2,12 +2,13 @@
 // chosen in the pane (Chat · Terminal, or an open Session), Session logs and diffs.
 
 import { create } from 'zustand'
-import { L } from '../ui/labels'
+import { FULL_MAIN_FOLDER_CONFLICT, L, MAIN_FOLDER_WRITE_CONFLICT } from '../ui/labels'
 import { useChats } from './chats'
 import type { IpcClient, OnSessionLog } from '../ipc/client'
 import type {
   AgentInfo,
   AgentKind,
+  BrainChoice,
   ChatMode,
   ChatWorkspace,
   CortexError,
@@ -19,6 +20,7 @@ import type {
   SessionsLoad,
   SessionView,
   TerminalActivityKind,
+  TerminalBrains,
   TerminalInfo,
   TerminalProgram,
   TerminalSettings,
@@ -29,11 +31,24 @@ export type Pane = 'chat' | 'terminal' | 'session' | 'files' | 'settings' | 'age
 
 /** A terminal to open as soon as the view knows its grid. `chatId` (T10a): «Continue in terminal» of
  *  that chat. */
-export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean; chatId?: string }
+export type PendingOpen = { program: TerminalProgram; workspace: ChatWorkspace; force: boolean; chatId?: string; choice?: BrainChoice }
 
 /** An agent in a folder already being written: confirmation needed. `check` (T10a): repository and
  *  modified files, to offer a new Session first. */
-export type OpenConflict = { program: TerminalProgram; workspace: ChatWorkspace; message: string; chatId?: string; check?: FolderCheck | null }
+export type OpenConflict = {
+  program: TerminalProgram
+  workspace: ChatWorkspace
+  message: string
+  chatId?: string
+  check?: FolderCheck | null
+  choice?: BrainChoice
+  /** T36: not a busy folder but the main-folder confirmation (Full: once for the area; Edit: this tab). */
+  mainFolder?: 'full' | 'edit'
+}
+
+/** T36: Rust's main-folder refusals of a brain choice (nothing was created). */
+export const mainFolderConflict = (e: CortexError | undefined): 'full' | 'edit' | null =>
+  e?.kind !== 'conflict' ? null : e.message === FULL_MAIN_FOLDER_CONFLICT ? 'full' : e.message === MAIN_FOLDER_WRITE_CONFLICT ? 'edit' : null
 
 /** T10a: the state of a stopped terminal, if paused. */
 export function pausedLabel(t: TerminalInfo): string | null {
@@ -74,6 +89,9 @@ export type WorkState = {
   currentSession: Record<string, string | null>
   pending: Record<string, PendingOpen | null>
   conflict: Record<string, OpenConflict | null>
+  /** T36: the picker's brains per area (`undefined`: not loaded yet). */
+  brains: Record<string, TerminalBrains | undefined>
+  loadBrains(projectId: string, detect?: boolean): Promise<void>
   /** Last activity event per terminal (bell, silence, exit). */
   activity: Record<string, TerminalActivityKind>
   /** T10a: the last terminal paused, per project (short notice with Reopen). */
@@ -91,7 +109,7 @@ export type WorkState = {
   loadSessions(projectId: string): Promise<void>
   setPane(projectId: string, pane: Pane): void
   /** Asks for a new terminal: the view opens it, with the real grid. */
-  newTerminal(projectId: string, program: TerminalProgram, workspace?: ChatWorkspace, force?: boolean, chatId?: string): void
+  newTerminal(projectId: string, program: TerminalProgram, workspace?: ChatWorkspace, force?: boolean, chatId?: string, choice?: BrainChoice): void
   /** T10a: «Continue in terminal» of a chat (the view opens the bound terminal). */
   continueInTerminal(projectId: string, chatId: string, workspace: ChatWorkspace, force?: boolean): void
   /** T10a: «Back to chat»: closes the bound terminal and reopens the chat. */
@@ -158,6 +176,7 @@ export const useWork = create<WorkState>()((set, get) => {
     currentSession: {},
     pending: {},
     conflict: {},
+    brains: {},
     activity: {},
     paused: {},
     logs: {},
@@ -208,6 +227,19 @@ export const useWork = create<WorkState>()((set, get) => {
       }
     },
 
+    async loadBrains(projectId, detect = false) {
+      const api = get().api
+      if (!api) return
+      try {
+        // «Detect again»: the agents' detection first (forced), then the brains Rust derives from it.
+        if (detect) await get().loadAgents(true, true)
+        const b = await api.terminalBrains(projectId)
+        set({ brains: { ...get().brains, [projectId]: b } })
+      } catch (e) {
+        setError(`terminals:${projectId}`, msgOf(e))
+      }
+    },
+
     async loadTerminals(projectId) {
       const api = get().api
       if (!api) return
@@ -243,9 +275,9 @@ export const useWork = create<WorkState>()((set, get) => {
       set({ pane: { ...get().pane, [projectId]: pane } })
     },
 
-    newTerminal(projectId, program, workspace = {}, force = false, chatId) {
+    newTerminal(projectId, program, workspace = {}, force = false, chatId, choice) {
       set({
-        pending: { ...get().pending, [projectId]: { program, workspace, force, ...(chatId ? { chatId } : {}) } },
+        pending: { ...get().pending, [projectId]: { program, workspace, force, ...(chatId ? { chatId } : {}), ...(choice ? { choice } : {}) } },
         conflict: { ...get().conflict, [projectId]: null },
         pane: { ...get().pane, [projectId]: 'terminal' },
       })
@@ -289,7 +321,7 @@ export const useWork = create<WorkState>()((set, get) => {
         }
         const v = await api.createWorkspaceSession(projectId, PROGRAM_TITLE[c.program])
         upsertSession(projectId, v)
-        get().newTerminal(projectId, c.program, { sessionID: v.session.id, path: v.session.worktreePath, title: v.session.title })
+        get().newTerminal(projectId, c.program, { sessionID: v.session.id, path: v.session.worktreePath, title: v.session.title }, false, undefined, c.choice)
       } catch (e) {
         setError(`terminals:${projectId}`, msgOf(e))
       }
@@ -314,8 +346,12 @@ export const useWork = create<WorkState>()((set, get) => {
         // A list requested before the opening does not know it: drop it and ask again.
         terminalsSeq[projectId] = (terminalsSeq[projectId] ?? 0) + 1
         queueMicrotask(() => void get().loadTerminals(projectId))
+      } else if (pending && !pending.chatId && mainFolderConflict(error)) {
+        // T36: the main-folder confirmation of the choice (Full: once for the area), not a busy folder.
+        const c: OpenConflict = { program: pending.program, workspace: pending.workspace, message: error!.message, choice: pending.choice, mainFolder: mainFolderConflict(error)!, check: null }
+        patch.conflict = { ...get().conflict, [projectId]: c }
       } else if (error?.kind === 'conflict' && pending && !pending.force) {
-        patch.conflict = { ...get().conflict, [projectId]: { program: pending.program, workspace: pending.workspace, message: error.message, chatId: pending.chatId, check: null } }
+        patch.conflict = { ...get().conflict, [projectId]: { program: pending.program, workspace: pending.workspace, message: error.message, chatId: pending.chatId, check: null, choice: pending.choice } }
         // Repository and modified files: to offer (or not) the new Session.
         void get()
           .api?.folderCheck(projectId, pending.workspace)

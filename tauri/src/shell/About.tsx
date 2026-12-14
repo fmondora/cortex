@@ -2,9 +2,10 @@
 // systems), the rail's update dot and Settings › Updates. It shows the build («0.2.0 · <commit> · <date>»),
 // the update found with its notes, Download with progress and Cancel, then Restart now / Later. Nothing
 // downloads without the Download click; an inert build shows why and offers nothing (no request either).
+// T35c: the notes are plain text labelled «from GitHub, not verified» (the signature does not cover them: L7);
+// a failed install is shown after the relaunch (L1).
 
 import { useEffect, useRef, type ReactNode } from 'react'
-import { FinishedText } from '../chat/Markdown'
 import type { UpdateView } from '../ipc/types'
 import { useApp } from '../state/store'
 import { useUpdates } from '../state/updates'
@@ -76,9 +77,20 @@ export function AboutPanel({ view, error, ...on }: { view: UpdateView | null; er
             />
           )}
           {showNotes && (
-            <div className="my-2 max-h-48 overflow-y-auto rounded-lg border border-line bg-bubble px-3 py-2" data-testid="release-notes">
-              <FinishedText text={u!.notes!} />
+            <div className="my-2">
+              <p className="text-[11px] text-muted">{UPDATES.notesLabel}</p>
+              <pre
+                className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bubble px-3 py-2 font-sans text-[12px]"
+                data-testid="release-notes"
+              >
+                {u!.notes!}
+              </pre>
             </div>
+          )}
+          {view.lastInstallError && (
+            <Note alert>
+              <span data-testid="last-install-error">{view.lastInstallError}</span>
+            </Note>
           )}
           {blocked && (
             <Note alert>
@@ -107,7 +119,7 @@ export function AboutPanel({ view, error, ...on }: { view: UpdateView | null; er
               </button>
             )}
             {canCheck && (
-              <button type="button" disabled={s.kind === 'checking'} onClick={on.onCheck} className={secondary}>
+              <button type="button" onClick={on.onCheck} className={secondary}>
                 {L.checkForUpdates}
               </button>
             )}

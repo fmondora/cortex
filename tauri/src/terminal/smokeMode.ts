@@ -49,9 +49,10 @@ export async function runTerminalModeSmoke(api: IpcClient, projects: Project[]) 
   try {
     if (!project) throw new Error('no area')
     const pid = project.id
-    // 1. A Claude Code terminal from «New terminal»: no chat.
+    // 1. A Claude Code terminal from «New terminal»: no chat. T36: Read picked explicitly (the user's default is
+    // Full now, with no `--permission-mode`; this smoke checks the explicit mode path).
     const first = screen()
-    const info = await api.openTerminal(pid, 'claude', {}, 80, 24, false, first.sink)
+    const info = await api.openTerminal(pid, 'claude', {}, 80, 24, false, first.sink, { profile: 'readOnly' })
     report.claudeId = info.terminal.id
     if (info.terminal.chatID) throw new Error('the new terminal already has a chat')
     await first.until('the fake Claude prompt', () => first.prompts() >= 1)

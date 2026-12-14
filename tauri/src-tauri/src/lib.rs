@@ -1057,19 +1057,70 @@ async fn open_terminal(
     cols: u16,
     rows: u16,
     force: Option<bool>,
+    profile: Option<String>,
+    model: Option<String>,
+    confirm: Option<bool>,
     on_data: Channel<InvokeResponseBody>,
     state: State<'_, AppState>,
 ) -> CortexResult<TerminalInfo> {
     let p = state.project(&project_id)?;
     let store = Arc::clone(&state.terminals);
+    // T36: the user's terminal: the profile and model picked (or the area's, or the brain's default:
+    // Full for Claude Code, with the area's confirmation in the main folder).
     blocking(move || {
-        store.open(
+        store.open_user(
             &p,
             program,
             workspace.unwrap_or_default(),
+            profile.as_deref(),
+            model.as_deref(),
+            confirm.unwrap_or(false),
             cols,
             rows,
             force.unwrap_or(false),
+            bytes_sink(on_data),
+        )
+    })
+    .await
+}
+
+/// T36: the brains of the picker (state, profiles, models) and the area's remembered default.
+#[tauri::command]
+fn terminal_brains(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<terminal::brains::TerminalBrains> {
+    let p = state.project(&project_id)?;
+    Ok(state.terminals.brains(&p.id))
+}
+
+/// T36: the header's switch: another brain, profile or model, restarting the terminal in its tab.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn switch_terminal(
+    project_id: String,
+    id: String,
+    program: TerminalProgram,
+    profile: Option<String>,
+    model: Option<String>,
+    confirm: Option<bool>,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || {
+        ct.switch_terminal(
+            &p,
+            &id,
+            program,
+            profile.as_deref(),
+            model.as_deref(),
+            confirm.unwrap_or(false),
+            cols,
+            rows,
             bytes_sink(on_data),
         )
     })
@@ -2832,7 +2883,9 @@ static UPDATES_SMOKE_WAITED: std::sync::OnceLock<(usize, usize)> = std::sync::On
 /// drives the page: `""` (tampered, then verified and kept, Later), `wrong-key` / `version-mismatch`
 /// (both refused, nothing kept), `cancel` (Cancel mid-download, then Download, Restart now → recorder),
 /// `launch` / `launch-tampered` / `launch-old` (an update kept by an earlier run: recorded at launch,
-/// or deleted because its bytes do not verify or it is not newer).
+/// or deleted because its bytes do not verify or it is not newer). T35c: `launch-older` (strictly
+/// older than the app: deleted; review N6) and `launch-other-bundle` (kept for another copy of Cortex:
+/// left alone, neither recorded nor deleted; review M1).
 #[cfg(debug_assertions)]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2961,7 +3014,10 @@ async fn smoke_updates_report(
                 && u.downloads() == 2
         }
         "launch" => valid_recorded && nothing_kept && u.downloads() == 0,
-        "launch-tampered" | "launch-old" => recorded.is_empty() && nothing_kept && u.downloads() == 0,
+        "launch-tampered" | "launch-old" | "launch-older" => {
+            recorded.is_empty() && nothing_kept && u.downloads() == 0
+        }
+        "launch-other-bundle" => recorded.is_empty() && !nothing_kept && u.downloads() == 0,
         _ => false,
     };
     let ok = report.error.is_none() && flow_ok && !data_changed;
@@ -6079,6 +6135,8 @@ pub fn run() {
             detect_agents,
             list_terminals,
             open_terminal,
+            terminal_brains,
+            switch_terminal,
             reopen_terminal,
             write_terminal,
             resize_terminal,
@@ -6298,13 +6356,21 @@ pub fn run() {
                     app.path().app_cache_dir().ok(),
                     &state.data().path,
                 ));
+                // T35c (review M1): only the instance holding the data folder's lock downloads or installs.
+                u.set_owner(state.lock.lock().is_ok_and(|g| g.is_some()));
+                // T35c (review L1): the error a failed install left, for About.
+                u.load_last_install_error();
+                // T35c (review M3): this build was installed by an in-app update: a Keychain refusal says why.
+                crate::platform::secrets::set_after_update(
+                    u.installed_by_update() && u.view().unsigned_updates,
+                );
                 match u.install_at_launch(app.handle()) {
                     Ok(true) => {
                         state.release_lock();
                         tauri::process::restart(&app.handle().env());
                     }
                     Ok(false) => {}
-                    Err(e) => eprintln!("Cortex: the kept update was not installed: {e}"),
+                    Err(_) => {} // already on stderr and kept for About (review L1)
                 }
             }
             // T16a: the app menu with a ⌘W that closes a Notes tab while that pane is visible.
@@ -6711,12 +6777,15 @@ pub fn run() {
             let _ = b.join();
             let _ = t.join();
             let _ = s.join();
-            state.release_lock();
             // T35: a kept update (Restart now or Later) installs now that everything above has
             // stopped. macOS: in place, then Tauri relaunches the app if Restart now asked for it
             // (`request_restart`). Windows: the plugin starts the installer and exits; it reopens
             // Cortex only after Restart now. Never in a debug build (the recorder).
+            // T35c (review M1): before the instance lock goes, so no other Cortex starting now can
+            // install the same kept update at the same time (the kernel drops the lock if the
+            // Windows installer ends the process first).
             state.updates.finish_at_exit(handle);
+            state.release_lock();
         }
     });
 }

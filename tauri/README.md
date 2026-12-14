@@ -2132,6 +2132,7 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
   chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
   The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+  T36 changes one thing: a terminal the user opens starts in Full, with no `--permission-mode` (below).
 - **Review fixes to T24a.** (1) *Edit in the main folder needs a confirmation, as in a chat.* A writing mode in
   the area's main folder (or a worktree that is gone, which sends the terminal back there) starts as **Read**
   unless it was confirmed on the tab: a Settings › Chat default Edit, the terminal's own Edit, a chat's worktree
@@ -4497,8 +4498,9 @@ Read, Plan and Edit; the line is appended after it. Bot, Ask and Cortex turns ar
 own system prompt).
 
 **Terminal.** A Claude terminal bound to a Full chat starts with no `--permission-mode` and no tool flags (an
-explicit per-chat user choice, I25). The terminal bar's own menu does not offer Full; an unbound terminal record
-saying Full starts in Read. After a Revoke the chat is already Read (with its line) and its running terminal
+explicit per-chat user choice, I25). T36 supersedes the next two statements: the terminal bar's menu of a plain
+terminal offers Full, and a terminal the user opens starts in Full (see «Terminal brains» below); an unbound
+record saying Full starts in Read only where the area's confirmation is missing. After a Revoke the chat is already Read (with its line) and its running terminal
 is stopped (`ChatTerminals::revoke_full_mode`), so it starts again in Read.
 
 **Compatibility.** On disk the chat's `mode` is `"full"`. Swift reads an unknown mode as `.readOnly`
@@ -4510,6 +4512,48 @@ confirmation, footer and list label, Settings, Revoke). T33b: `t33b_bot_full.rs`
 
 **To try by hand (Francesco, his window).** A Full chat on a real repo: run a project CLI and `gws auth status`;
 then Revoke in the area's sidebar and check that the chat says «Mode Full → Read: …» at once.
+
+## Terminal brains, Full by default, profiles (T36)
+
+Spec: `docs/impl/T36-terminal-brain-profiles.md`.
+
+- **One picker** (`src/terminal/BrainPicker.tsx`) in «+ New terminal», in the empty Terminal pane (every brain,
+  not only Shell and Claude Code) and in the terminal bar. Each brain has a two-letter monogram (no vendor logos),
+  its name and its state: Ready, Needs sign-in, Not installed, Disabled by probe (a status of the bundled
+  `engines-probe.json` outside the working ones). A state other than Ready shows its reason and its fix inline
+  (the sign-in command, the install path or override variable, why the probe refused it) and «Detect again».
+  Needs sign-in still opens: the program signs in itself. The selected brain shows its profile and its model,
+  from Rust's lists (`terminal_brains`).
+- **Full by default.** A Claude Code terminal the user opens (`open_terminal` → `TerminalStore::open_user`) with no
+  remembered choice starts in Full: no `--permission-mode` and no tool flags, like `claude` in Terminal.app.
+  Cortex keeps its session flag and its own `--settings` file (hooks, theme). In the area's main folder Full asks
+  the area's confirmation once (T33's `chat-full-mode.json`, the same as a chat's menu; Revoke in the sidebar
+  asks again and stops the running Full terminals there). A worktree never asks. Without the confirmation a
+  restart runs in Read, with one line. Bots never get this default: `TerminalStore::open` (bots, the old paths)
+  keeps Settings › Chat's default, which is never Full. I25 holds: no path yields `auto` or `bypassPermissions`.
+  At its first prompt a Full terminal becomes a Full chat (T10a), so it stays Full after a restart.
+- **Profiles.** Claude Code: Read, Plan, Edit, Full and the user's own: each `settings.<name>.json` in the Claude
+  config folder (`$CLAUDE_CONFIG_DIR`, else `~/.claude`; `settings.json` and `settings.local.json` are not
+  profiles). Only the names are listed; the file is passed as `--settings <file>`, alone, because `--settings`
+  takes one value: Cortex's hooks and theme file stay out, so that terminal never becomes a chat (one line says
+  so). A profile of the user's is Full-class (the file decides), with the same area confirmation. Codex: its
+  defaults or a `[profiles.<name>]` of `$CODEX_HOME/config.toml` (else `~/.codex`), passed as `--profile <name>`;
+  only the table names are read. The other agents: their defaults. A profile gone since → Claude Code in Read,
+  Codex with its defaults, with one line. Models: Claude Code's default or `fable` / `opus` / `sonnet`
+  (`--model`); the others their own. The picker sends Default as `""` (an explicit choice); no value means the
+  area's remembered one. Once a terminal becomes a chat its restarts take the chat's model, and the bar stops
+  showing the terminal's.
+- **Remembered per area**: `<data>/terminal-defaults.json`, `{ "version": 1, "areas": { "<AREA-UUID>": {
+  "program", "profile", "model" } } }`, written at every open or switch; the picker starts from it.
+- **Switching** brain, profile or model in the bar (`switch_terminal`) restarts the terminal in its tab, with a
+  line: «Switched to Claude Code · Plan · opus: a new conversation.» (or «the conversation resumes» when Claude
+  Code returns to a used conversation). A terminal that continues a chat changes the chat's mode with a built-in
+  mode; another brain, a profile of the user's or a model makes it leave the chat (the chat keeps its
+  conversation, the terminal starts its own), with one line.
+- **Not in this round**: the area chats keep their agent picker (its job is the headless engine check, not a
+  clean swap); Bots and Sessions keep theirs.
+- **Tests**: `src-tauri/tests/t36_terminal_brains.rs` (argv with a fixture HOME and fake agents),
+  `terminal::brains` unit tests, `src/test/t36.test.tsx`.
 
 ## Chat
 
@@ -4631,21 +4675,33 @@ with a fixed value on macOS (red, blue, …) take that value, the semantic ones 
   One check at a time; an error is a quiet line in Settings («Could not check for updates: …»), never Attention.
 - **What the user sees (T35: About).** «About Cortex» (app menu on macOS, Help on Windows) is an in-app view, not
   the native panel: `0.2.0 · <commit> · <build date>`, «Updates from GitHub (not Apple-signed)» on an opt-in build,
-  the state (no check yet, checking, up to date, update available · X.Y.Z with the release notes through the
-  Markdown renderer, downloading N % with **Cancel**, refused, ready, installs at next quit), **Download** only when
-  there is an update, **Check for updates**, then **Restart now** / **Later**. An inert build says why («no updater
-  key») and has no Download. The rail's dot (an update found and not yet put aside) opens About; Settings › Updates is
-  a link to it.
+  the state (no check yet, checking, up to date, update available · X.Y.Z with the release notes, downloading N %
+  with **Cancel**, refused, ready, installs at next quit), **Download** only when there is an update, **Check for
+  updates**, then **Restart now** / **Later**. An inert build says «Updates are not enabled in this build.» and has
+  no Download (T35c, review L2: neutral, since an ad-hoc build without the opt-in has a key too). The release notes
+  are plain text under «Release notes · from GitHub, not verified» (T35c, review L7: the minisign signature does not
+  cover them, so nothing in them is rendered or clickable). A failed install is shown in About after the relaunch
+  (T35c, review L1: `last-install-error` in the stage folder, read once). The rail's dot (an update found and not
+  yet put aside) opens About; Settings › Updates is a link to it.
 - **One flow** (`updates.rs`). `updater_download`: the plugin downloads and verifies the minisign signature (its own
   code, not a reimplementation); a signature error becomes «The update was refused: its signature does not verify.»
   and nothing is kept. A verified update is kept in `<app cache dir>/updates` (bytes + manifest with SHA-256), never
   in the data folder. **Restart now** goes through the normal quit path (`request_restart`): the Exit handler
   installs it and the app relaunches. **Later** (or no answer) installs it at the next quit, or at the next launch
   before the window if the app died first; the kept copy is checked again (SHA-256, version, signature) and deleted
-  when it does not match. A translocated app, or one in a folder the user cannot write, gets no Download (the
-  plugin's administrator prompt would need the main thread, where the install runs). **Debug builds never
-  install**: they record the artifact's version, size and SHA-256 (`recordsOnly`) and delete the kept copy: that is
-  the smoke's recorder.
+  when it does not match. A translocated app, or one in a folder the user cannot write, gets no Download: the plugin
+  would show an administrator password prompt, unannounced, during a quit or before the window opens (T35c, review
+  L6: the earlier rationale, that the prompt could never run on the main thread, was wrong; `run_on_main_thread`
+  runs synchronously there). `replaceable` checks write access only, so an ACL deny, `uchg` or macOS App Management
+  can still reach that prompt. **Debug builds never install**: they record the artifact's version, size and SHA-256
+  (`recordsOnly`) and delete the kept copy: that is the smoke's recorder.
+- **Who installs (T35c, review M1, L4, L5).** Only the Cortex that holds the data folder's instance lock downloads
+  or installs: a second, read-only instance never swaps the bundle another instance runs from. At quit the install
+  runs before the lock is released. `update.json` records the bundle the Download was made from, and only a Cortex
+  running from that bundle installs it (a stale copy elsewhere leaves it alone). A kept update that is not newer
+  than the bundle on disk now (`CFBundleShortVersionString` of its `Info.plist`, e.g. a newer copy dragged in by
+  hand) is deleted. A debug build without `CORTEX_UPDATE_DIR` keeps its updates in `<app cache dir>/updates-dev`,
+  never in the release app's folder.
 - **Data.** The update path does not know the data folder: `updates.rs` never reads or writes it (the smoke compares
   the folder's file hashes).
 - **Network: the one exception** to «no network at runtime». The update check (and the download after Install) is
@@ -4715,6 +4771,7 @@ review fix N8): a fork or a rename moves them together.
 | `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
 | `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b); T34: unset builds Windows only with Authenticode, `true` builds it unsigned too |
 | `RELEASE_UNSIGNED_MAC_UPDATES` | **variable** | T35: `true` gives the ad-hoc (not Apple-signed) macOS build the updater; see below |
+| `RELEASE_OPT_IN_PRERELEASE` | **variable** | T35c: `true` lets the opt-in run with an unsigned Windows installer (the draft is then a prerelease, which installed apps never see); otherwise that combination fails |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -4780,9 +4837,19 @@ updater key; `latest.json` gets the macOS keys; the draft is **not** a prereleas
 once published) and its notes start with «Not Apple-signed (ad-hoc build), not for distribution». The asset keeps
 its `-UNSIGNED` name. The minisign signature is the only protection of the update; the first install needs «Open
 Anyway» (System Settings › Privacy & Security), and Cortex must be moved to Applications before it is first
-opened (a translocated app cannot be replaced). Windows is unchanged: no updater without Authenticode, and an
-unsigned Windows installer in the same run (`RELEASE_WINDOWS=true`) makes the draft a prerelease again (the
-preflight warns).
+opened (a translocated app cannot be replaced). Windows is unchanged: no updater without Authenticode. An unsigned
+Windows installer in the same run (`RELEASE_WINDOWS=true`, no Authenticode) would make the draft a prerelease
+again, which `releases/latest` ignores: the preflight **fails** on that combination (T35c, review L3) unless the
+variable `RELEASE_OPT_IN_PRERELEASE` is exactly `true` (then it only warns).
+
+**Each ad-hoc update changes the code identity (T35c, review M3).** An ad-hoc signature's designated requirement is
+its cdhash, which changes with every build. The Keychain items Cortex created (the MCP secrets) trust the old
+identity, so after an in-app update macOS may ask «Cortex Tauri wants to use your confidential information…»
+again, and the privacy grants (Files & Folders, Automation, …) may be asked again too. Choose **Always Allow**. If
+access is refused (`errSecAuthFailed`, `errSecInteractionNotAllowed`) in a build an in-app update installed, the MCP
+registry says «Keychain access was reset by the update: allow it again.» (`installed.json` in the stage folder
+names the version the update installed). The real fix is Developer ID signing, deferred. The release notes line of
+an opt-in draft says the same.
 
 **Proven here, without GitHub.** `scripts/smoke-t25b.sh` (in `/tmp`, no network):
 - tag/version mismatches;
@@ -4827,6 +4894,41 @@ repository** (a private fork, e.g. `<you>/cortex-update-test`), never on `fmondo
 
 Until this has passed, treat in-app updates as unproven on a real machine.
 
+### First real update of an ad-hoc build, by hand (T35c, review M2: the opt-in path; do this before the first opt-in tag)
+
+The configuration Francesco actually uses: no Apple secret at all, the opt-in on. Nothing in the automated tests
+installs a release build, so this is the only proof. On a **throwaway fork** (never `fmondora/cortex`), on a real
+Mac:
+
+1. In the fork set **no** `APPLE_*` secret; `TAURI_SIGNING_PRIVATE_KEY` from a throwaway pair (`npx tauri signer
+   generate -w /tmp/cortex-update-test/key`), `TAURI_UPDATER_PUBKEY` its `.pub`, `RELEASE_UNSIGNED_MAC_UPDATES=true`,
+   `RELEASE_WINDOWS=false`.
+2. Tag `v0.1.0`, push the tag to the fork. The draft must **not** be a prerelease, its notes start with «Not
+   Apple-signed (ad-hoc build)», and its assets are `Cortex-0.1.0-universal-UNSIGNED.zip`, the `.app.tar.gz`, its
+   `.sig` and `latest.json`. Publish it. Download the zip, unzip it into `/tmp/Applications` (moved there before the
+   first open: a translocated app cannot update), open it once with «Open Anyway» (System Settings › Privacy &
+   Security), with a throwaway data folder: `CORTEX_DATA_DIR=/tmp/cortex-update-test/data open /tmp/Applications/Cortex\ Tauri.app`
+   (no `-n`: one instance). About says «Updates from GitHub (not Apple-signed)». Add an MCP server with a secret
+   (a throwaway value) so a Keychain item exists.
+3. Tag `v0.1.1`, push, publish. In 0.1.0: About › Check for updates → «Update available · 0.1.1»; **Download**, then
+   **Restart now**. Expected: Cortex relaunches as 0.1.1 (About's build line), with **no** Gatekeeper prompt; `xattr
+   -l "/tmp/Applications/Cortex Tauri.app"` shows no `com.apple.quarantine`. Note whether macOS asked anything
+   (App Management, «Open Anyway» again). If the install failed, About shows «The last update could not be
+   installed: …» after the relaunch.
+4. Keychain: start the MCP server with the secret. Expected: macOS asks for Keychain access once (the identity
+   changed): **Deny** → the registry says «Keychain access was reset by the update: allow it again.»; start it again
+   and **Always Allow** → it starts, and does not ask again until the next update.
+5. Later: tag `v0.1.2`, publish. Download, then **Later**; quit Cortex (⌘Q). Launch it again: it is 0.1.2. Repeat with
+   **Later**, then kill it (`kill -9`) and launch: the kept update installs before the window and Cortex relaunches.
+6. Tampered `.sig`: tag `v0.1.3`, and before publishing replace `Cortex-0.1.3-universal.app.tar.gz.sig` (and the
+   `signature` in `latest.json`) with 0.1.2's. Publish. Download says «The update was refused: its signature does
+   not verify.» and Cortex stays 0.1.2.
+7. Two instances: with an update kept (Download → Later), start a second copy from another folder
+   (`open -n /tmp/Other/Cortex\ Tauri.app`): it is read-only, offers no Download, and the first one's kept update
+   is still there (it installs at the first one's quit).
+8. Clean up: delete the fork's releases and tags, the throwaway keys, `/tmp/Applications/Cortex Tauri.app`, and the
+   Keychain item (Keychain Access › `dev.mondora.cortex.mcp`, the throwaway account only).
+
 ## Area activity dot (T28a, I29)
 
 Each area tile in bar 1 shows the bots' dot (`ui/ActivityDot.tsx`, shared with `StatusDot`): **red** when the
@@ -4867,8 +4969,9 @@ in `CORTEX_UPDATE_DIR` (outside the data folder) and **Later**:
 `cancel` serves a 2 MB artifact slowly and clicks **Cancel** mid-download (back to «available», nothing kept), then
 downloads again and clicks **Restart now** (debug: recorded, kept copy deleted). Three launch runs need no server:
 `launch` starts with the tamper run's kept copy and records it before the window; `launch-tampered` (one byte
-flipped, SHA-256 updated) and `launch-old` (manifest says 0.1.0) record nothing and delete it. The script also
-checks that no update file ever lands in the data folder.
+flipped, SHA-256 updated) and `launch-old` (manifest says 0.1.0) record nothing and delete it. T35c: `launch-older`
+(0.0.9, strictly older) is deleted too; `launch-other-bundle` (update.json names another copy's bundle) is left
+alone, neither recorded nor deleted. The script also checks that no update file ever lands in the data folder.
 
 `CORTEX_SMOKE=chat-paste-files` (T32a, debug only; `scripts/smoke-t32a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t32a`,
 fake HOME and Trash, the fake Claude's `attachments` scenario, a png and a PDF made in `/tmp` (a space and

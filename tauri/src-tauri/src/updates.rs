@@ -24,6 +24,11 @@
 //! - A translocated app (macOS: never moved out of a quarantined download) cannot be replaced: About
 //!   says so and Download is refused.
 //! - A newer release whose manifest has no entry for this platform reads as «up to date» (T30c).
+//!
+//! T35c (review fixes): only the instance that holds the data folder's lock installs (M1), and only into the
+//! bundle recorded at Download (M1); a kept update not newer than the bundle on disk is deleted (L4); a failed
+//! install is shown in About after the relaunch (L1); debug builds never share the release stage folder (L5);
+//! a build installed by an update says so to the Keychain errors (M3, `platform::secrets`).
 
 use chrono::{DateTime, Duration as CDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -38,7 +43,10 @@ pub const ENV_CONFIG: &str = "CORTEX_UPDATER_CONFIG";
 pub const ENV_STAGE_DIR: &str = "CORTEX_UPDATE_DIR";
 /// Between two automatic checks.
 pub const CHECK_INTERVAL_HOURS: i64 = 6;
-pub const NOT_CONFIGURED: &str = "Updates are not available in this build (no updater key).";
+/// T35c (review L2): neutral, true of every inert build (no key, or an ad-hoc build without the opt-in).
+pub const NOT_CONFIGURED: &str = "Updates are not enabled in this build.";
+/// T35c (review M1): a second Cortex on the same data folder (read-only) neither downloads nor installs.
+pub const NOT_OWNER: &str = "Another Cortex is open on this data folder: update from that one.";
 pub const REFUSED: &str = "The update was refused: its signature does not verify.";
 pub const TRANSLOCATED: &str = "Cortex runs from a temporary location because it was opened without being moved to Applications: move it to Applications to get updates.";
 pub const NOT_REPLACEABLE: &str = "Cortex is in a folder you cannot write to, so it cannot update itself: move it to Applications (or a folder of yours) to get updates.";
@@ -47,6 +55,10 @@ pub const COMMIT: &str = env!("CORTEX_COMMIT");
 pub const BUILD_DATE: &str = env!("CORTEX_BUILD_DATE");
 const STAGE_BIN: &str = "update.bin";
 const STAGE_JSON: &str = "update.json";
+/// T35c (review L1): the last install's error, one line, shown in About after the relaunch.
+const LAST_ERROR: &str = "last-install-error";
+/// T35c (review M3): the version an in-app update installed (the next launch knows it was updated).
+const INSTALLED: &str = "installed.json";
 
 /// The plugin config to register, or `None` (the inert build). `bundled` is `plugins.updater` of the
 /// app config; `override_json` the debug-only file. Pure.
@@ -217,6 +229,8 @@ pub struct UpdateView {
     pub update: Option<UpdateInfo>,
     /// This build records the verified update instead of installing it (debug builds).
     pub records_only: bool,
+    /// T35c (review L1): why the last install failed, shown after the relaunch.
+    pub last_install_error: Option<String>,
 }
 
 /// A verified update the recorder received instead of installing it.
@@ -236,23 +250,36 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// T35: an update kept on disk: its bytes (verified by the plugin when downloaded) and the manifest
-/// the plugin rebuilds it from.
+/// the plugin rebuilds it from. T35c: the app bundle it was downloaded for (`None`: a bare executable).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Staged {
     pub version: String,
     pub manifest: Value,
     pub bytes: Vec<u8>,
+    pub bundle: Option<PathBuf>,
 }
 
 /// Writes the update into `dir` (created if missing): the bytes, then the description; each through a
-/// temporary name and a rename, so a half-written update is never read as one.
-pub fn stage_write(dir: &Path, version: &str, manifest: &Value, bytes: &[u8]) -> std::io::Result<()> {
+/// temporary name and a rename, so a half-written update is never read as one. `bundle`: the app the
+/// Download was made from, the only one this update may replace (review M1).
+pub fn stage_write(
+    dir: &Path,
+    version: &str,
+    manifest: &Value,
+    bytes: &[u8],
+    bundle: Option<&Path>,
+) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let _ = std::fs::remove_file(dir.join(STAGE_JSON));
     let tmp = dir.join(format!("{STAGE_BIN}.part"));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, dir.join(STAGE_BIN))?;
-    let desc = serde_json::json!({ "version": version, "sha256": sha256_hex(bytes), "manifest": manifest });
+    let desc = serde_json::json!({
+        "version": version,
+        "sha256": sha256_hex(bytes),
+        "manifest": manifest,
+        "bundle": bundle.map(|b| b.to_string_lossy().into_owned()),
+    });
     let tmp = dir.join(format!("{STAGE_JSON}.part"));
     std::fs::write(&tmp, serde_json::to_vec_pretty(&desc).unwrap_or_default())?;
     std::fs::rename(&tmp, dir.join(STAGE_JSON))
@@ -265,11 +292,13 @@ pub fn stage_read(dir: &Path) -> Option<Staged> {
     let version = desc.get("version")?.as_str()?.to_string();
     let sha = desc.get("sha256")?.as_str()?.to_string();
     let manifest = desc.get("manifest")?.clone();
+    let bundle = desc.get("bundle").and_then(Value::as_str).map(PathBuf::from);
     let bytes = std::fs::read(dir.join(STAGE_BIN)).ok()?;
     (sha256_hex(&bytes) == sha).then_some(Staged {
         version,
         manifest,
         bytes,
+        bundle,
     })
 }
 
@@ -288,8 +317,68 @@ pub fn stage_clear(dir: &Path) {
     }
 }
 
+/// T35c (review L1): keeps the install's error for About after the relaunch (one line).
+pub fn last_error_write(dir: &Path, message: &str) {
+    let line: String = message.replace(['\n', '\r'], " ").chars().take(500).collect();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(dir.join(LAST_ERROR), line);
+}
+
+/// T35c (review L1): the last install's error, read once and deleted.
+pub fn last_error_take(dir: &Path) -> Option<String> {
+    let p = dir.join(LAST_ERROR);
+    let text = std::fs::read_to_string(&p).ok();
+    let _ = std::fs::remove_file(&p);
+    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// T35c (review M3): an in-app update installed `version`.
+fn installed_write(dir: &Path, version: &str) {
+    let _ = std::fs::write(
+        dir.join(INSTALLED),
+        serde_json::json!({ "version": version }).to_string(),
+    );
+}
+
+/// T35c (review M3): whether the running version is the one an in-app update installed (its new ad-hoc
+/// code identity may have reset Keychain access).
+pub fn installed_by_update(dir: &Path, current_version: &str) -> bool {
+    std::fs::read(dir.join(INSTALLED))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v.get("version").and_then(Value::as_str).map(String::from))
+        .is_some_and(|v| v == current_version)
+}
+
+/// `MAJOR.MINOR.PATCH` (what the release tags allow), else `None`.
+fn triple(v: &str) -> Option<(u64, u64, u64)> {
+    let mut it = v.trim().split('.').map(|p| p.parse::<u64>().ok());
+    let t = (it.next()??, it.next()??, it.next()??);
+    it.next().is_none().then_some(t)
+}
+
+/// T35c (review L4): `CFBundleShortVersionString` of an app bundle on disk (an XML Info.plist, as the Tauri
+/// bundler writes it); `None` when unreadable.
+pub fn bundle_version(bundle: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
+    let after = &text[text.find("<key>CFBundleShortVersionString</key>")? ..];
+    let start = after.find("<string>")? + "<string>".len();
+    let end = after[start..].find("</string>")? + start;
+    Some(after[start..end].trim().to_string())
+}
+
+/// T35c (review L4): whether `kept` is newer than the version on disk. Unknown on either side: `true`
+/// (the plugin's own check against the running app still applies).
+pub fn newer_than_disk(kept: &str, on_disk: Option<&str>) -> bool {
+    match (triple(kept), on_disk.and_then(triple)) {
+        (Some(k), Some(d)) => k > d,
+        _ => true,
+    }
+}
+
 /// The stage folder: `CORTEX_UPDATE_DIR` in debug builds, else `<app cache dir>/updates`. `None` when
-/// it would sit inside the data folder (the update path never touches it).
+/// it would sit inside the data folder (the update path never touches it). T35c (review L5): a debug
+/// build without `CORTEX_UPDATE_DIR` uses `<app cache dir>/updates-dev`, never the release app's folder.
 pub fn stage_dir_for(cache_dir: Option<PathBuf>, data_dir: &Path) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     let over = std::env::var_os(ENV_STAGE_DIR)
@@ -297,7 +386,12 @@ pub fn stage_dir_for(cache_dir: Option<PathBuf>, data_dir: &Path) -> Option<Path
         .map(PathBuf::from);
     #[cfg(not(debug_assertions))]
     let over: Option<PathBuf> = None;
-    let dir = over.or_else(|| cache_dir.map(|c| c.join("updates")))?;
+    let leaf = if cfg!(debug_assertions) {
+        "updates-dev"
+    } else {
+        "updates"
+    };
+    let dir = over.or_else(|| cache_dir.map(|c| c.join(leaf)))?;
     if dir.starts_with(data_dir) || data_dir.starts_with(&dir) {
         return None;
     }
@@ -313,6 +407,12 @@ pub struct Updates {
     unsigned_updates: AtomicBool,
     blocked: Option<String>,
     records_only: bool,
+    /// T35c (review M1): the app bundle this process runs from (`None`: a bare executable).
+    bundle: Option<PathBuf>,
+    /// T35c (review M1): this process holds the data folder's instance lock (set in `setup`).
+    owner: AtomicBool,
+    /// T35c (review L1): the error of the last install, read at launch.
+    last_install_error: Mutex<Option<String>>,
     state: Mutex<UpdateState>,
     schedule: Mutex<Schedule>,
     pending: Mutex<Option<tauri_plugin_updater::Update>>,
@@ -338,13 +438,20 @@ impl Updates {
 
     /// `new` with the recorder chosen by the caller (the tests).
     pub fn with_recorder(configured: bool, current_version: &str, records_only: bool) -> Arc<Self> {
-        let blocked = std::env::current_exe().ok().and_then(|exe| blocked_reason(&exe));
+        let exe = std::env::current_exe().ok();
+        let blocked = exe.as_deref().and_then(blocked_reason);
+        let bundle = exe
+            .as_deref()
+            .and_then(crate::platform::update::installed_bundle);
         Arc::new(Updates {
             configured,
             current_version: current_version.into(),
             unsigned_updates: AtomicBool::new(false),
             blocked,
             records_only,
+            bundle,
+            owner: AtomicBool::new(false),
+            last_install_error: Mutex::new(None),
             state: Mutex::new(if configured {
                 UpdateState::Idle
             } else {
@@ -372,6 +479,33 @@ impl Updates {
 
     pub fn configured(&self) -> bool {
         self.configured
+    }
+
+    /// T35c (review M1): whether this process holds the instance lock (only then it downloads or installs).
+    pub fn set_owner(&self, owner: bool) {
+        self.owner.store(owner, Ordering::SeqCst);
+    }
+
+    fn owner(&self) -> bool {
+        self.owner.load(Ordering::SeqCst)
+    }
+
+    /// T35c (review L1): at launch, the error the last install left (shown in About).
+    pub fn load_last_install_error(&self) {
+        let Some(dir) = self.stage_dir() else { return };
+        if !self.owner() {
+            return;
+        }
+        *self
+            .last_install_error
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = last_error_take(&dir);
+    }
+
+    /// T35c (review M3): this launch runs the version an in-app update installed.
+    pub fn installed_by_update(&self) -> bool {
+        self.stage_dir()
+            .is_some_and(|d| installed_by_update(&d, &self.current_version))
     }
 
     pub fn set_emit(&self, f: Emit) {
@@ -414,6 +548,11 @@ impl Updates {
             state,
             update,
             records_only: self.records_only,
+            last_install_error: self
+                .last_install_error
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
         }
     }
 
@@ -507,6 +646,9 @@ impl Updates {
         if let Some(b) = &self.blocked {
             return Err(b.clone());
         }
+        if !self.owner() {
+            return Err(NOT_OWNER.into());
+        }
         match self.state() {
             UpdateState::Available | UpdateState::Refused { .. } | UpdateState::Failed { .. } => {}
             UpdateState::Downloading { .. } => return Err("The update is already downloading.".into()),
@@ -598,8 +740,14 @@ impl Updates {
                 message: "Could not keep the update: no folder for it.".into(),
             };
         };
-        match stage_write(&dir, version, manifest, bytes) {
-            Ok(()) => UpdateState::Ready,
+        match stage_write(&dir, version, manifest, bytes, self.bundle.as_deref()) {
+            Ok(()) => {
+                *self
+                    .last_install_error
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = None;
+                UpdateState::Ready
+            }
             Err(e) => {
                 stage_clear(&dir);
                 UpdateState::Failed {
@@ -677,7 +825,7 @@ impl Updates {
         }
         let relaunch = self.restart_requested();
         if let Err(e) = self.install_staged(app, relaunch) {
-            eprintln!("Cortex: the update could not be installed: {e}");
+            self.failed_install(&e);
         }
     }
 
@@ -688,23 +836,63 @@ impl Updates {
         if !self.configured {
             return Ok(false);
         }
-        self.install_staged(app, true)
+        self.install_staged(app, true).inspect_err(|e| self.failed_install(e))
+    }
+
+    /// T35c (review L1): an install that failed is kept for About after the relaunch (and on stderr).
+    fn failed_install(&self, e: &str) {
+        eprintln!("Cortex: the update could not be installed: {e}");
+        if let Some(dir) = self.stage_dir() {
+            last_error_write(&dir, &format!("The last update could not be installed: {e}."));
+        }
+    }
+
+    /// Whether the kept update may be installed by this process: it holds the instance lock (a second
+    /// Cortex on the same data folder, or a read-only one, never swaps the bundle another one runs from)
+    /// and it runs from the bundle the update was downloaded for (a stale copy elsewhere leaves it alone).
+    /// Review fix M1. Pure on its inputs.
+    pub fn may_install(owner: bool, kept_for: Option<&Path>, running: Option<&Path>) -> bool {
+        owner && kept_for == running
     }
 
     /// Rebuilds the kept update from its manifest (offline) and installs it: the plugin verifies the
-    /// bytes again. Not newer than the running app, or not verifying: deleted, not installed.
+    /// bytes again. Not newer than the running app or the bundle on disk, or not verifying: deleted, not
+    /// installed. Not this process's to install (M1): left alone, `Ok(false)`.
     fn install_staged(&self, app: &tauri::AppHandle, relaunch: bool) -> Result<bool, String> {
         use tauri_plugin_updater::UpdaterExt;
         let Some(dir) = self.stage_dir() else {
             return Ok(false);
         };
-        if !stage_exists(&dir) {
+        if !self.owner() || !stage_exists(&dir) {
             return Ok(false);
         }
         let Some(staged) = stage_read(&dir) else {
             stage_clear(&dir);
             return Err("the kept update is incomplete: deleted".into());
         };
+        if !Self::may_install(true, staged.bundle.as_deref(), self.bundle.as_deref()) {
+            eprintln!(
+                "Cortex: the kept update was downloaded by another copy of Cortex ({}): left alone",
+                staged
+                    .bundle
+                    .as_deref()
+                    .map(|b| b.display().to_string())
+                    .unwrap_or_else(|| "a development build".into())
+            );
+            return Ok(false);
+        }
+        // Review fix L4: never older than (or equal to) what is on disk now (the bundle may have been
+        // replaced by hand while this process ran).
+        let on_disk = self.bundle.as_deref().and_then(bundle_version);
+        if !newer_than_disk(&staged.version, on_disk.as_deref()) {
+            stage_clear(&dir);
+            eprintln!(
+                "Cortex: the kept update {} is not newer than the app on disk ({}): deleted",
+                staged.version,
+                on_disk.unwrap_or_default()
+            );
+            return Ok(false);
+        }
         let restored = app
             .updater()
             .and_then(|u| u.restore_update(staged.manifest.clone()));
@@ -727,7 +915,7 @@ impl Updates {
             stage_clear(&dir);
             return Err(format!("the kept update does not verify ({e}): deleted"));
         }
-        // Never the plugin's administrator prompt here (main thread): see `blocked_reason`.
+        // Never the plugin's administrator prompt here: see `blocked_reason`.
         if let Some(reason) = std::env::current_exe().ok().and_then(|e| blocked_reason(&e)) {
             stage_clear(&dir);
             return Err(format!("{reason} (the kept update was deleted)"));
@@ -742,6 +930,7 @@ impl Updates {
         stage_clear(&dir);
         match result {
             Ok(()) => {
+                installed_write(&dir, &staged.version);
                 if let Ok(exe) = std::env::current_exe() {
                     if let Some(bundle) = crate::platform::update::installed_bundle(&exe) {
                         let _ = crate::platform::update::strip_quarantine(&bundle);
@@ -755,8 +944,12 @@ impl Updates {
 }
 
 /// T35: why this app cannot update itself, from its executable's path: translocated (macOS), or a bundle
-/// the user cannot replace without an administrator (the plugin would ask for one on the main thread,
-/// where the install runs: it could never answer). A bare executable (debug builds) is never blocked.
+/// the user cannot replace without an administrator. T35c (review L6): the plugin would then ask for an
+/// administrator password through `run_on_main_thread`, which does run (synchronously on the main thread,
+/// or `EventLoopClosed` once the loop is gone: it does not hang); Cortex refuses anyway because that prompt
+/// would appear unannounced during a quit or before the window opens. `replaceable` checks write access
+/// only: an ACL deny, `uchg` or macOS App Management can still send the plugin to that prompt. A bare
+/// executable (debug builds) is never blocked.
 pub fn blocked_reason(exe: &Path) -> Option<String> {
     use crate::platform::update as p;
     if p::translocated(exe) {
@@ -997,11 +1190,12 @@ mod tests {
         let manifest = json!({ "version": "0.2.0", "platforms": {} });
         assert!(!stage_exists(&dir));
         assert_eq!(stage_read(&dir), None);
-        stage_write(&dir, "0.2.0", &manifest, b"verified bytes").unwrap();
+        stage_write(&dir, "0.2.0", &manifest, b"verified bytes", Some(Path::new("/Applications/Cortex Tauri.app"))).unwrap();
         assert!(stage_exists(&dir));
         let s = stage_read(&dir).expect("kept");
         assert_eq!((s.version.as_str(), s.bytes.as_slice()), ("0.2.0", &b"verified bytes"[..]));
         assert_eq!(s.manifest, manifest);
+        assert_eq!(s.bundle.as_deref(), Some(Path::new("/Applications/Cortex Tauri.app")));
         std::fs::write(dir.join("other.txt"), b"not ours").unwrap();
         // Bytes changed on disk: not read (the plugin would refuse them anyway).
         std::fs::write(dir.join(STAGE_BIN), b"verified bytez").unwrap();
@@ -1020,12 +1214,14 @@ mod tests {
     fn the_stage_folder_is_outside_the_data_folder() {
         let data = Path::new("/home/x/data/Cortex");
         if std::env::var_os(ENV_STAGE_DIR).is_none() {
+            // T35c (review L5): a debug build never uses the release app's folder.
+            let leaf = if cfg!(debug_assertions) { "updates-dev" } else { "updates" };
             assert_eq!(
                 stage_dir_for(Some("/home/x/cache/dev.mondora.cortex.tauri".into()), data),
-                Some(PathBuf::from("/home/x/cache/dev.mondora.cortex.tauri/updates"))
+                Some(PathBuf::from("/home/x/cache/dev.mondora.cortex.tauri").join(leaf))
             );
             assert_eq!(stage_dir_for(Some(data.join("cache")), data), None);
-            assert_eq!(stage_dir_for(Some("/home/x".into()), Path::new("/home/x/updates/data")), None);
+            assert_eq!(stage_dir_for(Some("/home/x".into()), &Path::new("/home/x").join(leaf).join("data")), None);
             assert_eq!(stage_dir_for(None, data), None);
         }
     }
@@ -1089,9 +1285,14 @@ mod tests {
     #[test]
     fn download_and_cancel_rules() {
         let u = Updates::with_recorder(true, "0.1.0", true);
+        u.set_owner(true);
         assert!(u.may_download().is_err(), "nothing found");
         u.set(UpdateState::Available);
         assert_eq!(u.may_download(), Ok(()));
+        // T35c (review M1): a Cortex without the instance lock never downloads.
+        u.set_owner(false);
+        assert_eq!(u.may_download(), Err(NOT_OWNER.to_string()));
+        u.set_owner(true);
         u.set(UpdateState::Refused { message: REFUSED.into() });
         assert_eq!(u.may_download(), Ok(()));
         u.set(UpdateState::Downloading { received: 1, total: None });
@@ -1099,6 +1300,7 @@ mod tests {
         assert!(!u.cancel(), "no download task to cancel");
         let mut blocked = Updates::with_recorder(true, "0.1.0", true);
         Arc::get_mut(&mut blocked).unwrap().blocked = Some(TRANSLOCATED.into());
+        blocked.set_owner(true);
         blocked.set(UpdateState::Available);
         assert_eq!(blocked.may_download(), Err(TRANSLOCATED.to_string()));
         assert_eq!(blocked.view().blocked.as_deref(), Some(TRANSLOCATED));
@@ -1137,6 +1339,67 @@ mod tests {
         let leaf = data.file_name().unwrap().to_str().unwrap();
         assert_eq!(leaf, "Cortex");
         assert!(!id.eq_ignore_ascii_case(leaf), "{id}");
+    }
+
+    /// T35c (review M1): only the lock holder, and only the bundle the update was downloaded for.
+    #[test]
+    fn only_the_lock_holder_installs_and_only_into_its_own_bundle() {
+        let app = Path::new("/Applications/Cortex Tauri.app");
+        let other = Path::new("/Users/x/Desktop/Cortex Tauri.app");
+        assert!(Updates::may_install(true, Some(app), Some(app)));
+        assert!(!Updates::may_install(false, Some(app), Some(app)), "no lock");
+        assert!(!Updates::may_install(true, Some(app), Some(other)), "another copy");
+        assert!(!Updates::may_install(true, None, Some(app)), "kept by a development build");
+        assert!(Updates::may_install(true, None, None), "debug builds: the recorder");
+    }
+
+    /// T35c (review L4): the kept version against the bundle on disk.
+    #[test]
+    fn a_kept_update_not_newer_than_the_bundle_on_disk_is_not_installed() {
+        assert!(newer_than_disk("0.2.0", Some("0.1.9")));
+        assert!(newer_than_disk("0.10.0", Some("0.9.0")), "numeric, not text");
+        assert!(!newer_than_disk("0.2.0", Some("0.2.0")));
+        assert!(!newer_than_disk("0.2.0", Some("0.3.0")), "replaced by hand with a newer one");
+        assert!(newer_than_disk("0.2.0", None), "unreadable: the plugin's check decides");
+        assert!(newer_than_disk("0.2.0", Some("weird")));
+        let d = staged_dir("plist");
+        let app = d.path().join("Cortex Tauri.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        assert_eq!(bundle_version(&app), None);
+        std::fs::write(
+            app.join("Contents/Info.plist"),
+            "<plist><dict><key>CFBundleVersion</key><string>abc1234</string>\n<key>CFBundleShortVersionString</key>\n  <string>0.3.0</string></dict></plist>",
+        )
+        .unwrap();
+        assert_eq!(bundle_version(&app).as_deref(), Some("0.3.0"));
+    }
+
+    /// T35c (review L1, M3): the last install error is read once; the installed marker names the version.
+    #[test]
+    fn the_last_install_error_shows_once_and_the_marker_names_the_version() {
+        let d = staged_dir("lasterr");
+        let u = Updates::with_recorder(true, "0.2.0", true);
+        u.set_stage_dir(Some(d.path().to_path_buf()));
+        last_error_write(d.path(), "The last update could not be installed: EPERM\nsecond line.");
+        u.load_last_install_error();
+        assert_eq!(u.view().last_install_error, None, "not the lock holder: left for it");
+        u.set_owner(true);
+        u.load_last_install_error();
+        assert_eq!(
+            u.view().last_install_error.as_deref(),
+            Some("The last update could not be installed: EPERM second line.")
+        );
+        assert!(!d.path().join(LAST_ERROR).exists(), "read once");
+        // A new Download clears it.
+        u.set(u.keep("0.3.0", &json!({}), b"x"));
+        assert_eq!(u.view().last_install_error, None);
+        assert!(!u.installed_by_update());
+        installed_write(d.path(), "0.2.0");
+        assert!(u.installed_by_update());
+        installed_write(d.path(), "0.1.0");
+        assert!(!u.installed_by_update());
+        stage_clear(d.path());
+        assert!(d.path().join(INSTALLED).exists(), "the marker is not part of the kept update");
     }
 
     #[test]

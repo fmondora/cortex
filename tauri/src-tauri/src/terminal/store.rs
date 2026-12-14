@@ -4,6 +4,7 @@
 //! session was used). The view going away never terminates the process.
 
 use super::activity::{Effects, Event, Phase, TerminalActivity};
+use super::brains::{self, Profile};
 use super::command::{self, BuildInput, ClaudeRenderer};
 use super::model::*;
 use super::shell_integration;
@@ -55,6 +56,38 @@ pub fn terminal_tool_arguments(
         out.extend(["--disallowedTools".to_string(), d]);
     }
     out
+}
+
+/// T36: a terminal bound to a chat keeps Claude Code and the chat's mode (its own menu changes it).
+pub const BOUND_SWITCH: &str =
+    "This terminal continues a chat: it stays Claude Code in the chat's mode (change the mode in its menu).";
+/// T36: the line of a chat's terminal switched to another brain, a user profile or a model.
+pub const LEFT_CHAT: &str =
+    "This terminal left its chat: the chat keeps its conversation, the terminal starts its own.";
+/// T36: the same text as `chat_terminal::MAIN_FOLDER_WRITE` (the UI matches it).
+pub const MAIN_FOLDER_WRITE_CONFIRM: &str = "Writing in the main area folder needs a confirmation.";
+
+/// T36: the two fields [`TerminalStore::workspace_starts_in_main`] reads.
+struct TerminalRecordRef<'a> {
+    project_id: &'a str,
+    workspace: &'a ChatWorkspace,
+}
+
+/// T36: the record's mode, user profile and model from a user's choice. A Claude user profile is Full-class (no
+/// forced mode); the other brains keep no mode. Edit's main-folder confirmation is the tab's (T24a S1).
+pub fn apply_choice(r: &mut TerminalRecord, profile: &Profile, model: Option<&str>, confirmed: bool) {
+    let claude = r.program == TerminalProgram::Claude;
+    r.permission_mode = match profile {
+        Profile::Mode(m) if claude => Some(*m),
+        Profile::User(_) if claude => Some(ChatMode::Full),
+        _ => None,
+    };
+    r.set_user_profile(match profile {
+        Profile::User(n) => Some(n.as_str()),
+        _ => None,
+    });
+    r.set_model(model);
+    r.main_folder_write_confirmed = claude && *profile == Profile::Mode(ChatMode::Edit) && confirmed;
 }
 
 /// Bytes to the terminal's view (the `Channel` of the opening).
@@ -127,6 +160,11 @@ pub struct OpenSpec {
     pub claude_session_used: bool,
     /// T12: who opens it (a bot, a chat continuing here) and its name; `None` = you.
     pub started_by: Option<(Starter, Option<String>)>,
+    /// T36: the profile and model the user picked (`None`: no choice, the T24a default: Settings › Chat's
+    /// mode for Claude Code, never Full; this is what bots get).
+    pub choice: Option<(Profile, Option<String>)>,
+    /// T36: the main-folder warning of that profile was confirmed (Edit: on this tab).
+    pub main_folder_confirmed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -858,7 +896,7 @@ impl TerminalStore {
             let now = crate::chat::model::now();
             let now = iso_secs::parse(&iso_secs::format(&now)).unwrap_or(now);
             let claude = program == TerminalProgram::Claude;
-            TerminalRecord {
+            let record = TerminalRecord {
                 id: crate::chat::model::new_id(),
                 project_id: project.id.to_uppercase(),
                 title: spec
@@ -880,7 +918,12 @@ impl TerminalStore {
                 permission_mode: None,
                 main_folder_write_confirmed: false,
                 extra: Default::default(),
+            };
+            let mut record = record;
+            if let Some((profile, model)) = &spec.choice {
+                apply_choice(&mut record, profile, model.as_deref(), spec.main_folder_confirmed);
             }
+            record
         };
         {
             let mut inner = self.inner();
@@ -972,6 +1015,15 @@ impl TerminalStore {
     /// its worktree is gone (then `validate_workspace` sends it back there). Same test as
     /// `validate_workspace`, without its side effects.
     pub fn starts_in_main_folder(&self, record: &TerminalRecord) -> bool {
+        self.workspace_starts_in_main(&record.project_id, &record.workspace)
+    }
+
+    /// T36: [`Self::starts_in_main_folder`] for a workspace not yet in a record.
+    pub fn workspace_starts_in_main(&self, project_id: &str, workspace: &ChatWorkspace) -> bool {
+        let record = TerminalRecordRef {
+            project_id,
+            workspace,
+        };
         let Some(sid) = &record.workspace.session_id else {
             return true;
         };
@@ -1158,12 +1210,59 @@ impl TerminalStore {
         // file Claude's theme (`light-ansi` / `dark-ansi`) according to Cortex's variant.
         let mut claude_extra = Vec::new();
         let mut turns = None;
+        // T36: a Claude user profile is its settings file, passed alone; a missing one starts in Read.
+        let mut user_settings: Option<PathBuf> = None;
+        let mut record = record;
+        if record.program == TerminalProgram::Claude && record.chat_id.is_none() {
+            if let Some(name) = record.user_profile() {
+                let file = brains::claude_config_dir(&base)
+                    .and_then(|d| brains::claude_profile_file(&d, &name));
+                if file.is_none() {
+                    self.push_notice(
+                        id,
+                        format!("Profile “{name}” not found: Claude Code starts in Read."),
+                    );
+                    if let Some(p) = self.mutate(id, |r| {
+                        r.set_user_profile(None);
+                        r.permission_mode = Some(ChatMode::ReadOnly);
+                    }) {
+                        self.changed(&p);
+                    }
+                    record = self.record(id).unwrap_or(record);
+                }
+                user_settings = file;
+            }
+        }
         if record.program == TerminalProgram::Claude {
             // T24a: exactly one explicit `--permission-mode`, right after the session flag, so
-            // Claude never falls back to the user's own default (which may be `auto`).
+            // Claude never falls back to the user's own default (which may be `auto`). T36: except Full
+            // (the user's own settings decide, as in Terminal.app; I25 for Full only).
             let mode = self.claude_mode(&record);
-            if record.permission_mode != Some(mode) {
-                if let Some(p) = self.mutate(id, |r| r.permission_mode = Some(mode)) {
+            if record.permission_mode == Some(ChatMode::Full)
+                && mode != ChatMode::Full
+                && record.chat_id.is_none()
+            {
+                self.push_notice(
+                    id,
+                    format!(
+                        "Mode Full → {}: {}.",
+                        mode.short_label(),
+                        crate::chat::store::DOWNGRADE_FULL_AREA
+                    ),
+                );
+                user_settings = None;
+            }
+            // Review fix (T36 H1): the user's file goes only with Full (a revoke or a mode change drops it).
+            if mode != ChatMode::Full {
+                user_settings = None;
+            }
+            if record.permission_mode != Some(mode) || (mode != ChatMode::Full && record.user_profile().is_some()) {
+                if let Some(p) = self.mutate(id, |r| {
+                    r.permission_mode = Some(mode);
+                    if mode != ChatMode::Full {
+                        r.set_user_profile(None);
+                    }
+                }) {
                     self.changed(&p);
                 }
             }
@@ -1195,7 +1294,18 @@ impl TerminalStore {
                 hooks: claude_sid.is_some() && self.config.compat.hooks,
                 theme: theme.as_ref().map(|t| t.theme.clone()),
             };
-            if !what.is_empty() {
+            if let Some(file) = &user_settings {
+                // T36: exactly the user's file (one `--settings`): Cortex's hooks and theme file stay out.
+                claude_extra.push("--settings".to_string());
+                claude_extra.push(file.to_string_lossy().into_owned());
+                self.push_notice(
+                    id,
+                    format!(
+                        "Profile “{}”: Claude Code uses your settings file; Cortex's session tracking and theme are off in this terminal.",
+                        record.user_profile().unwrap_or_default()
+                    ),
+                );
+            } else if !what.is_empty() {
                 let t = hooks::turns_path(&self.data_dir, id);
                 if what.hooks {
                     let _ = std::fs::remove_file(&t);
@@ -1218,6 +1328,31 @@ impl TerminalStore {
         if record.program == TerminalProgram::Claude && record.chat_id.is_some() {
             if let Some(l) = self.lifecycle() {
                 claude_extra.extend(l.claude_args(&record));
+            }
+        }
+        // T36: the model picked for a plain terminal (a chat's terminal takes the chat's).
+        if record.program == TerminalProgram::Claude && record.chat_id.is_none() {
+            if let Some(m) = record.model() {
+                claude_extra.extend(["--model".to_string(), m]);
+            }
+        }
+        // T36: a Codex profile from `config.toml`, by name; a missing one starts with Codex's defaults.
+        if record.program == TerminalProgram::Codex {
+            if let Some(name) = record.user_profile() {
+                let known = brains::codex_home(&base)
+                    .map(|h| brains::codex_profiles(&h))
+                    .unwrap_or_default();
+                if known.contains(&name) {
+                    claude_extra.extend(["--profile".to_string(), name]);
+                } else {
+                    self.push_notice(
+                        id,
+                        format!("Codex profile “{name}” is not in config.toml: Codex starts with its defaults."),
+                    );
+                    if let Some(p) = self.mutate(id, |r| r.set_user_profile(None)) {
+                        self.changed(&p);
+                    }
+                }
             }
         }
         let locale = command::system_default_locale(&base);
@@ -1776,6 +1911,21 @@ impl TerminalStore {
         }
     }
 
+    /// T36: a stopped terminal leaves its chat (the header's switch to another brain or a user profile). The chat
+    /// keeps its conversation; a Claude terminal gets a new one, so the two never share a session.
+    pub fn unlink_chat(&self, id: &str) {
+        if let Some(p) = self.mutate(id, |r| {
+            r.chat_id = None;
+            if r.claude_session_id.is_some() {
+                r.claude_session_id = Some(uuid::Uuid::new_v4().to_string().to_lowercase());
+                r.claude_session_used = false;
+            }
+        }) {
+            let _ = self.save(&p);
+            self.changed(&p);
+        }
+    }
+
     /// T10a: the terminal started from scratch has become a chat.
     pub fn link_chat(&self, id: &str, chat_id: &str) {
         if let Some(p) = self.mutate(id, |r| r.chat_id = Some(chat_id.to_uppercase())) {
@@ -1813,10 +1963,18 @@ impl TerminalStore {
                 record.main_folder_write_confirmed,
             ),
         };
-        // T33: Full only through a bound chat (the user's choice in its mode menu): a record read as
-        // Full without a readable chat starts in Read.
+        // T36 (supersedes T33's «Full only through a bound chat»): a plain terminal's Full (the user's choice,
+        // the default of a terminal the user opens, or a user profile) needs the area's confirmation in the main
+        // folder, the one chats use; without it the terminal starts in Read.
         if mode == ChatMode::Full && chat.is_none() {
-            return ChatMode::ReadOnly;
+            // Review fix (T36 M1): a record bound to a chat that no longer opens is not a plain terminal: its
+            // Full was the chat's (perhaps a bot's), so it starts in Read.
+            if record.chat_id.is_some() {
+                return ChatMode::ReadOnly;
+            }
+            let ok = !self.starts_in_main_folder(record)
+                || crate::chat::full_mode::confirmed(&self.data_dir, &record.project_id);
+            return if ok { ChatMode::Full } else { ChatMode::ReadOnly };
         }
         if mode.writes() && !confirmed && self.starts_in_main_folder(record) {
             return ChatMode::ReadOnly;
@@ -1844,10 +2002,213 @@ impl TerminalStore {
         if let Some(p) = self.mutate(id, |r| {
             r.permission_mode = Some(mode);
             r.main_folder_write_confirmed = mode.writes() && main_folder_write_confirmed;
+            // T36: a built-in mode replaces a user profile.
+            r.set_user_profile(None);
         }) {
             self.changed(&p);
         }
         Ok(())
+    }
+
+    /// T36: the brains of the picker, with their state, profiles and models, and the area's default. Detection
+    /// is what has run so far (`None` before: counted as ready); the user profiles come from this store's
+    /// environment (the tests give a fixture HOME).
+    pub fn brains(&self, project_id: &str) -> brains::TerminalBrains {
+        let env = self.base_env();
+        let list = brains::brains(&env, &brains::bundled_probe(), |p| {
+            p.agent_kind().and_then(|k| {
+                self.agents.detection(k).map(|d| {
+                    matches!(d, crate::agents::detect::Detection::Available { .. })
+                })
+            })
+        });
+        brains::TerminalBrains {
+            brains: list,
+            area_default: brains::area_default(&self.data_dir, project_id),
+        }
+    }
+
+    /// T36: one line printed in the terminal at its next start.
+    pub(crate) fn push_notice(&self, id: &str, text: String) {
+        self.inner()
+            .pending_notices
+            .entry(id.into())
+            .or_default()
+            .push(text);
+    }
+
+    /// T36: the main-folder rules of a user's choice. Full-class (Full or a Claude user profile) needs the area's
+    /// confirmation once (`chat-full-mode.json`, as chats: `confirm` records it); Edit needs the tab's.
+    pub(crate) fn check_choice(
+        &self,
+        project_id: &str,
+        main: bool,
+        program: TerminalProgram,
+        profile: &Profile,
+        confirm: bool,
+    ) -> CortexResult<()> {
+        if program != TerminalProgram::Claude || !main {
+            return Ok(());
+        }
+        match profile {
+            Profile::Mode(ChatMode::Full) | Profile::User(_) => {
+                if !crate::chat::full_mode::confirmed(&self.data_dir, project_id) {
+                    if !confirm {
+                        return Err(CortexError::Conflict(
+                            crate::chat::store::FULL_MAIN_FOLDER_CONFIRM.into(),
+                        ));
+                    }
+                    crate::chat::full_mode::confirm(&self.data_dir, project_id)?;
+                }
+            }
+            Profile::Mode(ChatMode::Edit) if !confirm => {
+                return Err(CortexError::Conflict(MAIN_FOLDER_WRITE_CONFIRM.into()))
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// T36: «+ New terminal» and the empty state: the user's brain, profile and model (`None`: the area's
+    /// remembered one for that brain, else the brain's default: Full for Claude Code). The area remembers it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_user(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        program: TerminalProgram,
+        workspace: ChatWorkspace,
+        profile: Option<&str>,
+        model: Option<&str>,
+        confirm: bool,
+        cols: u16,
+        rows: u16,
+        force: bool,
+        sink: Sink,
+    ) -> CortexResult<TerminalInfo> {
+        self.gate.check()?;
+        let (profile, model) =
+            brains::resolve_choice(&self.data_dir, &project.id, program, profile, model)?;
+        let ws = crate::sessions::resolve_workspace(&self.data_dir, &project.id, &workspace)
+            .unwrap_or_else(|_| workspace.clone());
+        let main = self.workspace_starts_in_main(&project.id, &ws);
+        self.check_choice(&project.id, main, program, &profile, confirm)?;
+        let remembered = brains::AreaDefault {
+            program,
+            profile: Some(profile.id()),
+            model: model.clone(),
+        };
+        let info = self.open_spec(
+            project,
+            program,
+            workspace,
+            cols,
+            rows,
+            force,
+            sink,
+            OpenSpec {
+                choice: Some((profile, model)),
+                main_folder_confirmed: confirm,
+                ..OpenSpec::default()
+            },
+        )?;
+        if let Err(e) = brains::remember(&self.data_dir, &project.id, &remembered) {
+            eprintln!("cortex: {} not written: {e}", brains::DEFAULTS_FILE);
+        }
+        Ok(info)
+    }
+
+    /// T36: the header's switch of a plain terminal (not bound to a chat): another brain, profile or model.
+    /// The terminal restarts in the same tab with one line: Claude Code to Claude Code resumes (`--resume`),
+    /// any other switch starts a new conversation. The area remembers the choice.
+    #[allow(clippy::too_many_arguments)]
+    pub fn switch(
+        self: &Arc<Self>,
+        project: &ProjectRef,
+        id: &str,
+        program: TerminalProgram,
+        profile: Option<&str>,
+        model: Option<&str>,
+        confirm: bool,
+        cols: u16,
+        rows: u16,
+        sink: Sink,
+    ) -> CortexResult<TerminalInfo> {
+        self.gate.check()?;
+        let record = self
+            .record(id)
+            .filter(|r| r.project_id.eq_ignore_ascii_case(&project.id))
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
+        if record.chat_id.is_some() {
+            return Err(CortexError::NotAvailable(BOUND_SWITCH.into()));
+        }
+        let (profile, model) =
+            brains::resolve_choice(&self.data_dir, &project.id, program, profile, model)?;
+        self.check_choice(
+            &project.id,
+            self.starts_in_main_folder(&record),
+            program,
+            &profile,
+            confirm,
+        )?;
+        // The old process goes first, so its exit is handled with the record it ran.
+        if self.is_running(id) {
+            self.request_stop(id, StopReason::User, 0);
+            let limit = self.config.termination_interval * 2 + self.config.claude_grace;
+            self.wait_exit(id, limit + Duration::from_secs(3));
+        }
+        let old = record.program;
+        let existing = self.records(&project.id);
+        let p = self.mutate(id, |r| {
+            if r.program != program {
+                let default_old = r.title == old.label()
+                    || r.title.starts_with(&format!("{} ", old.label()));
+                r.program = program;
+                if default_old {
+                    let others: Vec<TerminalRecord> =
+                        existing.iter().filter(|x| x.id != r.id).cloned().collect();
+                    r.title = TerminalRecord::default_title(program, &others);
+                }
+                if program == TerminalProgram::Claude && r.claude_session_id.is_none() {
+                    r.claude_session_id = Some(uuid::Uuid::new_v4().to_string().to_lowercase());
+                    r.claude_session_used = false;
+                }
+            }
+            apply_choice(r, &profile, model.as_deref(), confirm);
+        });
+        if let Some(p) = &p {
+            let _ = self.save(p);
+            self.changed(p);
+        }
+        let updated = self
+            .record(id)
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
+        let what = brains::profiles(program, &self.base_env())
+            .into_iter()
+            .find(|x| x.id == profile.id())
+            .map(|x| x.label)
+            .unwrap_or_else(|| profile.id());
+        let model_part = model.as_deref().map(|m| format!(" · {m}")).unwrap_or_default();
+        let resumes = program == TerminalProgram::Claude
+            && matches!(updated.claude_launch(), super::model::ClaudeLaunch::Resume(_));
+        let tail = if resumes {
+            "the conversation resumes"
+        } else {
+            "a new conversation"
+        };
+        self.push_notice(
+            id,
+            format!("Switched to {} · {what}{model_part}: {tail}.", program.label()),
+        );
+        let info = self.reopen(project, id, cols, rows, false, sink)?;
+        let remembered = brains::AreaDefault {
+            program,
+            profile: Some(profile.id()),
+            model,
+        };
+        if let Err(e) = brains::remember(&self.data_dir, &project.id, &remembered) {
+            eprintln!("cortex: {} not written: {e}", brains::DEFAULTS_FILE);
+        }
+        Ok(info)
     }
 
     /// T10a: all the known terminals (to find the one linked to a chat).

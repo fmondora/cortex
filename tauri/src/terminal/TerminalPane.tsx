@@ -5,12 +5,12 @@
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, MessageSquare, Plus, RotateCcw, Search, X } from 'lucide-react'
-import type { ChatMode, ChatWorkspace, CortexError, Project, TerminalInfo, TerminalProgram } from '../ipc/types'
-import { TERMINAL_PROGRAMS } from '../ipc/types'
+import type { ChatMode, ChatWorkspace, CortexError, Project, TerminalBrains, TerminalInfo, TerminalProgram } from '../ipc/types'
 import { useApp } from '../state/store'
-import { pausedText, terminalLabel, terminalMode, useWork, type OpenConflict, type PendingOpen } from '../state/work'
+import { mainFolderConflict, pausedText, terminalLabel, terminalMode, useWork, type OpenConflict, type PendingOpen } from '../state/work'
 import { useChats } from '../state/chats'
-import { L, MAIN_FOLDER_WRITE_CONFLICT, MODE_LABEL, P, restartInModeQuestion, startInModeHint } from '../ui/labels'
+import { BRAIN, L, MODE_LABEL, P, restartInModeQuestion, startInModeHint } from '../ui/labels'
+import { BrainPicker, BrainPopover, initialPick, Monogram, type BrainPick } from './BrainPicker'
 import { ConfirmButton } from '../shell/ConfirmButton'
 import { RunningList } from '../attention/RunningList'
 import { useAttention } from '../state/attention'
@@ -79,6 +79,11 @@ export async function reopenInBackground(projectId: string, ids: string[]) {
 }
 
 const MODES: ChatMode[] = ['readOnly', 'plan', 'edit']
+/** T36: a plain terminal's menu has Full too (the area's confirmation in the main folder, asked by Rust). */
+const MODES_WITH_FULL: ChatMode[] = [...MODES, 'full']
+
+/** T36: a terminal's profile id: the user's own, else its mode (Claude Code), else `default`. */
+export const terminalProfile = (t: TerminalInfo): string => t.terminal.brainProfile ?? (t.terminal.program === 'claude' ? (t.terminal.permissionMode ?? 'readOnly') : 'default')
 
 /**
  * T24a: the mode label of a Claude terminal and its menu (Read / Plan / Edit, as in the chat footer).
@@ -91,12 +96,18 @@ export function TerminalModeMenu({
   live,
   mainFolder,
   disabled,
+  withFull,
+  label,
   onPick,
 }: {
   mode: ChatMode
   live: boolean
   mainFolder: boolean
   disabled?: boolean
+  /** T36: offer Full (a plain terminal). */
+  withFull?: boolean
+  /** T36: the label when a profile of the user's is active (its name). */
+  label?: string
   onPick(mode: ChatMode, confirmMainFolderWrite: boolean): void
 }) {
   const [open, setOpen] = useState(false)
@@ -117,7 +128,7 @@ export function TerminalModeMenu({
   }, [open])
   const needsMain = (m: ChatMode) => m === 'edit' && mainFolder
   const pick = (m: ChatMode) => {
-    if (m === mode) return setOpen(false)
+    if (m === mode && !label) return setOpen(false)
     if (live || needsMain(m)) return setConfirming(m)
     setOpen(false)
     onPick(m, false)
@@ -129,7 +140,7 @@ export function TerminalModeMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${L.permissionMode}: ${MODE_LABEL[mode]}`}
+        aria-label={`${L.permissionMode}: ${label ?? MODE_LABEL[mode]}`}
         onClick={() => {
           setOpen(!open)
           setConfirming(null)
@@ -137,14 +148,14 @@ export function TerminalModeMenu({
         className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
         data-testid="terminal-mode"
       >
-        {MODE_LABEL[mode]}
+        {label ?? MODE_LABEL[mode]}
         <ChevronDown className="size-3" aria-hidden />
       </button>
       {open && (
         <div role="menu" aria-label={L.permissionMode} className="absolute top-full right-0 z-30 mt-1 w-[260px] rounded-xl border border-line bg-panel p-1.5 text-[13px] text-fg shadow-lg">
-          {MODES.map((m) => (
-            <button key={m} type="button" role="menuitemradio" aria-checked={m === mode} onClick={() => pick(m)} className="flex w-full rounded-lg px-2 py-1 text-left hover:bg-hover">
-              <span className={m === mode ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
+          {(withFull ? MODES_WITH_FULL : MODES).map((m) => (
+            <button key={m} type="button" role="menuitemradio" aria-checked={m === mode && !label} onClick={() => pick(m)} className="flex w-full rounded-lg px-2 py-1 text-left hover:bg-hover">
+              <span className={m === mode && !label ? 'font-medium' : ''}>{MODE_LABEL[m]}</span>
             </button>
           ))}
           {!live && (
@@ -245,8 +256,10 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
   const [, setRenderer] = useState<RendererState | null>(null)
   const [searching, setSearching] = useState(false)
   const [reopenConflict, setReopenConflict] = useState<string | null>(null)
-  // Review fix (S1): Rust asked for the main-folder confirmation (the terminal's worktree is gone).
-  const [mainConfirm, setMainConfirm] = useState<ChatMode | null>(null)
+  // Review fix (S1): Rust asked for the main-folder confirmation (the terminal's worktree is gone). T36: also
+  // Full's (once for the area), for a mode or for the header's switch; `retry` repeats it confirmed.
+  const [mainConfirm, setMainConfirm] = useState<{ kind: 'full' | 'edit'; retry(): void } | null>(null)
+  const brains = useWork((s) => s.brains[pid])
   const [reopening, setReopening] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const settings = useWork((s) => s.terminalSettings)
@@ -281,7 +294,7 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
     opening.add(pid)
     const { cols, rows } = entry.term
     const sink = (b: Uint8Array) => entry.write(b)
-    const start = pending.chatId ? api.continueInTerminal(pid, pending.chatId, cols, rows, pending.force, sink) : api.openTerminal(pid, pending.program, pending.workspace, cols, rows, pending.force, sink)
+    const start = pending.chatId ? api.continueInTerminal(pid, pending.chatId, cols, rows, pending.force, sink) : api.openTerminal(pid, pending.program, pending.workspace, cols, rows, pending.force, sink, pending.choice)
     start.then(
       (t) => {
         opening.delete(pid)
@@ -293,6 +306,8 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
         }
         useWork.getState().pendingDone(pid, t)
         if (pending.chatId) void useChats.getState().loadIndex(pid)
+        // T36: the area remembers the choice.
+        else void useWork.getState().loadBrains(pid)
       },
       (err: CortexError) => {
         opening.delete(pid)
@@ -384,9 +399,10 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
           entry.term.focus()
         },
         (e: CortexError) => {
-          if (e.kind === 'conflict' && e.message === MAIN_FOLDER_WRITE_CONFLICT) {
+          const kind = mainFolderConflict(e)
+          if (kind) {
             entry.target = attachedBefore
-            setMainConfirm(mode)
+            setMainConfirm({ kind, retry: () => changeMode(mode, true) })
           } else if (e.kind === 'conflict') setReopenConflict(e.message)
           else setError(e.message)
         },
@@ -394,6 +410,39 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       .finally(() => {
         setReopening(false)
         void useWork.getState().loadTerminals(pid)
+        if (info?.terminal.chatID) void useChats.getState().loadIndex(pid)
+      })
+  }
+  // T36: the header's brain picker: another brain, profile or model restarts the terminal in this tab, with a
+  // line in it; the main-folder refusal asks its confirmation and repeats.
+  const switchTo = (pick: BrainPick, confirm: boolean) => {
+    const api = useWork.getState().api
+    if (!api || !entry || !id || reopening) return
+    setError(null)
+    setReopenConflict(null)
+    setMainConfirm(null)
+    setReopening(true)
+    const attachedBefore = entry.target
+    entry.target = null
+    api
+      .switchTerminal(pid, id, pick.program, { profile: pick.profile, model: pick.model ?? '', confirm }, entry.term.cols, entry.term.rows, (b) => entry.write(b))
+      .then(
+        () => {
+          entry.target = id
+          entry.marks.setProgram(pick.program)
+          entry.term.focus()
+        },
+        (e: CortexError) => {
+          const kind = mainFolderConflict(e)
+          entry.target = attachedBefore
+          if (kind) setMainConfirm({ kind, retry: () => switchTo(pick, true) })
+          else setError(e.message)
+        },
+      )
+      .finally(() => {
+        setReopening(false)
+        void useWork.getState().loadTerminals(pid)
+        void useWork.getState().loadBrains(pid)
         if (info?.terminal.chatID) void useChats.getState().loadIndex(pid)
       })
   }
@@ -412,7 +461,52 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
               {entry.renderer.kind === 'webgl' ? 'WebGL' : 'DOM'}
             </span>
           )}
-          {mode && <TerminalModeMenu mode={mode} live={live} mainFolder={!info.terminal.workspace.sessionID} disabled={reopening} onPick={changeMode} />}
+          {brains && (
+            <BrainPopover
+              testId="terminal-brain"
+              disabled={reopening}
+              width={320}
+              label={
+                <>
+                  <Monogram program={info.terminal.program} />
+                  {PROGRAM_LABEL[info.terminal.program]}
+                  {info.terminal.brainModel && !info.terminal.chatID ? ` · ${info.terminal.brainModel}` : ''}
+                </>
+              }
+            >
+              {(close) => (
+                <>
+                  <BrainPicker
+                    brains={brains}
+                    initial={initialPick(brains, info.terminal.program, { profile: terminalProfile(info), model: info.terminal.chatID ? null : (info.terminal.brainModel ?? null) })}
+                    actionLabel={BRAIN.switch}
+                    busy={reopening}
+                    onDetect={() => void useWork.getState().loadBrains(pid, true)}
+                    onPick={(pick) => {
+                      close()
+                      switchTo(pick, false)
+                    }}
+                  />
+                  {(live || info.terminal.chatID) && (
+                    <p className="px-2 pt-1.5 text-[11.5px] text-muted" data-testid="terminal-brain-note">
+                      {info.terminal.chatID ? BRAIN.leavesChat : BRAIN.restartNotice}
+                    </p>
+                  )}
+                </>
+              )}
+            </BrainPopover>
+          )}
+          {mode && (
+            <TerminalModeMenu
+              mode={mode}
+              live={live}
+              mainFolder={!info.terminal.workspace.sessionID}
+              disabled={reopening}
+              withFull={!info.terminal.chatID}
+              label={info.terminal.brainProfile?.replace(/^user:/, '')}
+              onPick={changeMode}
+            />
+          )}
           {live && info.terminal.chatID && (
             <button type="button" onClick={() => void useWork.getState().returnToChat(pid, info.terminal.chatID!)} className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-0.5 hover:bg-hover" data-testid="return-to-chat">
               <MessageSquare className="size-3" aria-hidden />
@@ -451,8 +545,8 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
       )}
       {mainConfirm && (
         <div className="flex items-center gap-2 border-b border-line px-4 py-1.5 text-[12.5px]" role="alert" data-testid="terminal-mode-main-confirm">
-          <span className="flex-1">{P.editMainFolderWarning}</span>
-          <button type="button" onClick={() => changeMode(mainConfirm, true)} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
+          <span className="flex-1">{mainConfirm.kind === 'full' ? P.fullMainFolderWarning : P.editMainFolderWarning}</span>
+          <button type="button" onClick={() => mainConfirm.retry()} className="rounded-full bg-accent px-3 py-0.5 text-on-accent">
             {L.confirm}
           </button>
           <button type="button" onClick={() => setMainConfirm(null)} className="rounded-full border border-line px-3 py-0.5">
@@ -475,60 +569,94 @@ function TerminalView({ project, info, pending }: { project: Project; info?: Ter
   )
 }
 
+/** T36: «+ New terminal»: the folder (area or a Session) and the brain picker. */
 function NewTerminalMenu({ project }: { project: Project }) {
-  const [open, setOpen] = useState(false)
+  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
+  return (
+    <BrainPopover
+      testId="new-terminal"
+      disabled={!writable || project.missing}
+      label={
+        <>
+          <Plus className="size-3.5" aria-hidden />
+          {L.newTerminal}
+        </>
+      }
+    >
+      {(close) => <NewTerminalBody project={project} onDone={close} />}
+    </BrainPopover>
+  )
+}
+
+function NewTerminalBody({ project, onDone }: { project: Project; onDone(): void }) {
   const [workspaces, setWorkspaces] = useState<ChatWorkspace[]>([{}])
   const [ws, setWs] = useState(0)
-  const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
   const api = useWork((s) => s.api)
+  const brains = useWork((s) => s.brains[project.id])
+  const defaultProgram = useWork((s) => s.terminalSettings.defaultProgram)
   useEffect(() => {
-    if (open) api?.listWorkspaces(project.id).then(setWorkspaces, () => setWorkspaces([{}]))
-  }, [open, api, project.id])
+    if (!api) return
+    api.listWorkspaces(project.id).then(setWorkspaces, () => setWorkspaces([{}]))
+    void useWork.getState().loadBrains(project.id)
+  }, [api, project.id])
   return (
-    <div className="relative">
-      <button
-        type="button"
-        disabled={!writable || project.missing}
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-40"
-      >
-        <Plus className="size-3.5" aria-hidden />
-        {L.newTerminal}
-      </button>
-      {open && (
-        <div role="menu" className="absolute top-full right-0 z-30 mt-1 w-[240px] rounded-xl border border-line bg-panel p-1.5 shadow-lg">
-          {workspaces.length > 1 && (
-            <select aria-label="Terminal folder" value={ws} onChange={(e) => setWs(Number(e.target.value))} className="mb-1 w-full rounded-lg border border-line bg-bg px-2 py-1 text-[12.5px]">
-              {workspaces.map((w, i) => (
-                <option key={w.sessionID ?? 'main'} value={i}>
-                  {w.sessionID ? `Session: ${w.title ?? w.path}` : L.areaFolder}
-                </option>
-              ))}
-            </select>
-          )}
-          {TERMINAL_PROGRAMS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                useWork.getState().newTerminal(project.id, p, workspaces[ws] ?? {})
-              }}
-              className="block w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-hover"
-            >
-              {PROGRAM_LABEL[p]}
-            </button>
+    <>
+      {workspaces.length > 1 && (
+        <select aria-label="Terminal folder" value={ws} onChange={(e) => setWs(Number(e.target.value))} className="mb-1 w-full rounded-lg border border-line bg-bg px-2 py-1 text-[12.5px]">
+          {workspaces.map((w, i) => (
+            <option key={w.sessionID ?? 'main'} value={i}>
+              {w.sessionID ? `Session: ${w.title ?? w.path}` : L.areaFolder}
+            </option>
           ))}
-        </div>
+        </select>
       )}
-    </div>
+      <Brains
+        projectId={project.id}
+        brains={brains}
+        defaultProgram={defaultProgram}
+        onPick={(pick) => {
+          onDone()
+          useWork.getState().newTerminal(project.id, pick.program, workspaces[ws] ?? {}, false, undefined, { profile: pick.profile, model: pick.model ?? '' })
+        }}
+      />
+    </>
+  )
+}
+
+/** T36: the picker for a new terminal (the menu and the empty state), from the area's remembered choice. */
+function Brains({
+  projectId,
+  brains,
+  defaultProgram,
+  disabled,
+  onPick,
+}: {
+  projectId: string
+  brains: TerminalBrains | undefined
+  defaultProgram: TerminalProgram
+  disabled?: boolean
+  onPick(pick: BrainPick): void
+}) {
+  if (!brains) return <p className="px-2 py-1 text-[12.5px] text-muted">{BRAIN.loading}</p>
+  return (
+    <BrainPicker
+      brains={brains}
+      initial={initialPick(brains, brains.areaDefault?.program ?? defaultProgram)}
+      actionLabel={BRAIN.open}
+      busy={disabled}
+      onDetect={() => void useWork.getState().loadBrains(projectId, true)}
+      onPick={onPick}
+    />
   )
 }
 
 /** T10a: the folder is busy. First a new Session (Return), then «Start anyway», then Cancel. */
 export function FolderBusy({ projectId, conflict }: { projectId: string; conflict: OpenConflict }) {
+  if (conflict.mainFolder) return <MainFolderConfirm projectId={projectId} conflict={conflict} />
+  return <FolderBusyBox projectId={projectId} conflict={conflict} />
+}
+
+function FolderBusyBox({ projectId, conflict }: { projectId: string; conflict: OpenConflict }) {
   const check = conflict.check
   const noGit = check?.repository === false
   const dirty = check?.dirtyFiles ?? 0
@@ -550,7 +678,7 @@ export function FolderBusy({ projectId, conflict }: { projectId: string; conflic
         <button
           type="button"
           autoFocus={noGit}
-          onClick={() => (conflict.chatId ? useWork.getState().continueInTerminal(projectId, conflict.chatId, conflict.workspace, true) : useWork.getState().newTerminal(projectId, conflict.program, conflict.workspace, true))}
+          onClick={() => (conflict.chatId ? useWork.getState().continueInTerminal(projectId, conflict.chatId, conflict.workspace, true) : useWork.getState().newTerminal(projectId, conflict.program, conflict.workspace, true, undefined, conflict.choice))}
           className="rounded-full border border-line px-3 py-0.5 hover:bg-hover"
         >
           {L.startAnyway}
@@ -560,6 +688,33 @@ export function FolderBusy({ projectId, conflict }: { projectId: string; conflic
         </button>
       </div>
       <p className="mt-1 text-[11.5px] text-muted">Two agents will be able to edit the same files.</p>
+    </div>
+  )
+}
+
+/** T36: a new terminal's choice needs the main-folder confirmation (Full: once for the area; Edit: this tab).
+ *  A new Session needs none. */
+function MainFolderConfirm({ projectId, conflict }: { projectId: string; conflict: OpenConflict }) {
+  return (
+    <div role="alert" className="mx-3 mb-1.5 rounded-xl border border-line bg-bubble px-3 py-2 text-[12.5px]" data-testid="new-terminal-main-folder">
+      <p>{conflict.mainFolder === 'full' ? P.fullMainFolderWarning : P.editMainFolderWarning}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          autoFocus
+          onClick={() => useWork.getState().newTerminal(projectId, conflict.program, conflict.workspace, false, undefined, { ...conflict.choice, confirm: true })}
+          className="rounded-full bg-accent px-3 py-0.5 text-on-accent"
+          data-testid="new-terminal-confirm"
+        >
+          {L.confirm}
+        </button>
+        <button type="button" onClick={() => void useWork.getState().openInNewSession(projectId)} className="rounded-full border border-line px-3 py-0.5 hover:bg-hover">
+          {L.openInNewSession}
+        </button>
+        <button type="button" onClick={() => useWork.getState().dismissConflict(projectId)} className="rounded-full px-3 py-0.5 text-muted hover:text-fg">
+          {L.cancel}
+        </button>
+      </div>
     </div>
   )
 }
@@ -601,8 +756,12 @@ export function TerminalPane({ project }: { project: Project }) {
   const writable = useApp((s) => s.boot?.dataDir.writable ?? false)
 
   useEffect(() => {
-    if (api) void useWork.getState().loadTerminals(pid)
+    if (!api) return
+    void useWork.getState().loadTerminals(pid)
+    void useWork.getState().loadBrains(pid)
   }, [api, pid])
+  const brains = useWork((s) => s.brains[pid])
+  const defaultProgram = useWork((s) => s.terminalSettings.defaultProgram)
 
   // Closed terminals: the xterm instance goes too.
   useEffect(() => {
@@ -669,18 +828,9 @@ export function TerminalPane({ project }: { project: Project }) {
         <div className="mx-auto flex w-full max-w-[var(--read)] flex-1 flex-col justify-center px-10">
           <h2 className="text-[22px] font-semibold tracking-tight">No terminals open</h2>
           <p className="mt-2 text-[14.5px] leading-6 text-muted">{P.terminalIntro}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {(['shell', 'claude'] as TerminalProgram[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                disabled={!writable || project.missing}
-                onClick={() => useWork.getState().newTerminal(pid, p)}
-                className="rounded-full bg-accent px-4 py-1.5 text-[13.5px] text-on-accent hover:opacity-90 disabled:opacity-40"
-              >
-                {PROGRAM_LABEL[p]}
-              </button>
-            ))}
+          {/* T36: every brain, with its state and fix, not only Shell and Claude Code. */}
+          <div className="mt-4 max-w-[420px] rounded-xl border border-line bg-panel p-1.5" data-testid="empty-brains">
+            <Brains projectId={pid} brains={brains} defaultProgram={defaultProgram} disabled={!writable || project.missing} onPick={(pick) => useWork.getState().newTerminal(pid, pick.program, {}, false, undefined, { profile: pick.profile, model: pick.model ?? '' })} />
           </div>
         </div>
       )}

@@ -328,8 +328,9 @@ export type LabelKey = keyof typeof L
 
 /** T25a: Settings › Updates; T35 (I34): About (prose). */
 export const UPDATES = {
-  notConfigured: 'Updates are not available in this build (no updater key).',
-  notConfiguredHint: 'A build made by the release workflow with an updater key checks GitHub Releases; this one makes no request.',
+  /** T35c (review L2): neutral, true of every inert build. */
+  notConfigured: 'Updates are not enabled in this build.',
+  notConfiguredHint: 'A release build with updates enabled checks GitHub Releases; this one makes no request.',
   unsigned: 'Updates from GitHub (not Apple-signed)',
   idle: 'No check yet.',
   checking: 'Checking for updates…',
@@ -347,6 +348,8 @@ export const UPDATES = {
   installing: (v: string) => `Cortex is restarting to install ${v}…`,
   recorded: 'The update verified. This build does not install it.',
   restartNote: 'Restart now closes Cortex the usual way (agents, terminals and Sessions stop; terminals come back as Paused · restart), installs the update and reopens Cortex.',
+  /** T35c (review L7): the notes come from the release page; the signature does not cover them. */
+  notesLabel: 'Release notes · from GitHub, not verified',
   settingsLink: 'Updates live in About: the version, the update found, its notes, Download and Restart.',
 }
 
@@ -371,6 +374,27 @@ export const startInModeHint = 'Picking a mode starts Claude in it.'
 
 /** Review fix (T24a S1): Rust's words when Edit in the main folder has no confirmation (`conflict`). */
 export const MAIN_FOLDER_WRITE_CONFLICT = 'Writing in the main area folder needs a confirmation.'
+
+/** T36: Rust's words when Full (or a Claude profile of yours) in the main folder has no area confirmation yet. */
+export const FULL_MAIN_FOLDER_CONFLICT = 'Full in the main area folder needs a confirmation, once for this area.'
+
+/** T36: the terminals' brain picker. */
+export const BRAIN = {
+  brain: 'Brain',
+  profile: 'Profile',
+  model: 'Model',
+  defaultModel: 'Default',
+  yours: 'yours',
+  open: 'Open',
+  switch: 'Restart with it',
+  detectAgain: 'Detect again',
+  loading: 'Looking for the brains…',
+  state: { ready: 'Ready', needsSignIn: 'Needs sign-in', notInstalled: 'Not installed', disabled: 'Disabled by probe' },
+  fix: { signIn: 'How to sign in', install: 'How to install', why: 'Why' },
+  /** The header's brain button when the terminal continues a chat. */
+  leavesChat: 'Another brain, a profile of yours or a model makes this terminal leave its chat (the chat keeps its conversation).',
+  restartNotice: 'The terminal restarts: a turn in progress is interrupted.',
+} as const
 
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {

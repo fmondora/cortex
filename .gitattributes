@@ -1,0 +1,5 @@
+# T35c (review H1): the release stamps the version into these files with text edits; keep them LF in every checkout
+# (Git for Windows defaults to core.autocrlf=true).
+*.toml text eol=lf
+*.lock text eol=lf
+*.json text eol=lf

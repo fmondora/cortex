@@ -9,8 +9,10 @@
 //! - [`translocated`]: macOS runs an app that was never moved out of a quarantined download from a random
 //!   read-only path (App Translocation); the updater cannot replace it there.
 //! - [`replaceable`]: whether the user can replace the installed bundle without an administrator. When not,
-//!   the plugin asks for one through `run_on_main_thread`, which cannot run while Cortex installs on the main
-//!   thread (at the end of the quit path, or before the window at launch): such a Cortex gets no Download.
+//!   the plugin asks for one through `run_on_main_thread`. T35c (review L6): that call does run from the main
+//!   thread (synchronously, or `EventLoopClosed` once the loop is gone), so it would not hang; such a Cortex
+//!   gets no Download because the password prompt would appear unannounced during a quit or before the window.
+//!   Write access only: an ACL deny, `uchg` or App Management are not seen here.
 
 use std::path::Path;
 

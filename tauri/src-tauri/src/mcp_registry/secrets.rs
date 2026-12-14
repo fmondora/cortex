@@ -37,7 +37,11 @@ pub fn account(entry_id: &str, key: &str) -> String {
 
 /// The system store's error as the registry shows it: «<store>: could not <verb> the secret (<code>).»
 fn store_error(e: crate::platform::secrets::StoreError, verb: &str) -> CortexError {
-    use crate::platform::secrets::{StoreError, STORE_NAME};
+    use crate::platform::secrets::{reset_by_this_update, StoreError, RESET_BY_UPDATE, STORE_NAME};
+    // T35c (review M3): after an in-app update of an ad-hoc build the Keychain no longer trusts Cortex.
+    if reset_by_this_update(e) {
+        return CortexError::Io(RESET_BY_UPDATE.into());
+    }
     match e {
         StoreError::Unavailable => CortexError::NotAvailable("No Keychain on this system.".into()),
         StoreError::Os(code) => CortexError::Io(format!(

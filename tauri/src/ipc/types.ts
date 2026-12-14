@@ -375,6 +375,8 @@ export type UpdateView = {
   update: UpdateInfo | null
   /** Debug builds record the verified update instead of installing it. */
   recordsOnly: boolean
+  /** T35c (review L1): why the last install failed (shown after the relaunch). */
+  lastInstallError?: string | null
 }
 /** T25a smoke (debug only). */
 export type UpdatesSmoke = {

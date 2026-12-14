@@ -8,6 +8,8 @@
 # Writes X.Y.Z into src-tauri/Cargo.toml ([package]), src-tauri/Cargo.lock (the cortex-tauri entry), package.json
 # and package-lock.json (top level and packages[""]), changing nothing else in them (text edits, formatting kept).
 # Fails, writing nothing, when the version is not MAJOR.MINOR.PATCH or a file does not have the expected shape.
+# T35c (review H1): a CRLF checkout (Git for Windows, `core.autocrlf=true`) is matched on LF and written back with
+# each file's own line ending; `.gitattributes` keeps these files LF in any new checkout anyway.
 import json, os, re, sys
 
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -31,10 +33,12 @@ def main():
     root = sys.argv[2] if len(sys.argv) == 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     paths = {k: os.path.join(root, p) for k, p in (("toml", "src-tauri/Cargo.toml"), ("lock", "src-tauri/Cargo.lock"),
                                                      ("pkg", "package.json"), ("pkglock", "package-lock.json"))}
-    text = {}
+    text, eol = {}, {}
     for k, p in paths.items():
         with open(p, encoding="utf-8", newline="") as f:
-            text[k] = f.read()
+            raw = f.read()
+        eol[k] = "\r\n" if "\r\n" in raw else "\n"
+        text[k] = raw.replace("\r\n", "\n")
     out = {}
     # Cargo.toml: the first `version = "…"` of [package], before any other section.
     m = re.search(r"(?ms)^\[package\]\n(.*?)(?=^\[|\Z)", text["toml"])
@@ -63,7 +67,7 @@ def main():
             die(f"{os.path.basename(paths[k])}: the version did not land where npm reads it")
     for k, p in paths.items():
         with open(p, "w", encoding="utf-8", newline="") as f:
-            f.write(out[k])
+            f.write(out[k] if eol[k] == "\n" else out[k].replace("\n", eol[k]))
     print(f"stamp-version: {v} in Cargo.toml, Cargo.lock, package.json, package-lock.json")
 
 

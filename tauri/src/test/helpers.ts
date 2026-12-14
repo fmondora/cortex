@@ -1293,7 +1293,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
     updaterStatus: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
     updaterWindowShown: vi.fn(async (): Promise<UpdateView> => inertUpdateView()),
     updaterCheck: vi.fn(async (): Promise<UpdateView> => {
-      throw { kind: 'notAvailable', message: 'Updates are not available in this build (no updater key).' }
+      throw { kind: 'notAvailable', message: 'Updates are not enabled in this build.' }
     }),
     updaterDownload: vi.fn(async (): Promise<UpdateView> => {
       throw { kind: 'notAvailable', message: 'There is no update to download.' }

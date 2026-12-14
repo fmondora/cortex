@@ -47,7 +47,8 @@ describe('About', () => {
 
   it('an inert build says why and offers nothing (no Download, no check)', () => {
     panel(view({ configured: false, state: { kind: 'notConfigured' }, recordsOnly: true }))
-    expect(state()).toHaveTextContent('Updates are not available in this build (no updater key).')
+    // T35c (review L2): neutral, whatever made the build inert.
+    expect(state()).toHaveTextContent('Updates are not enabled in this build.')
     expect(buttons()).toEqual([])
     expect(screen.queryByTestId('unsigned-updates')).toBeNull()
   })
@@ -61,7 +62,9 @@ describe('About', () => {
   it('available: the new version, its notes, Download; Download is the only way to download', () => {
     const on = panel(view({ state: { kind: 'available' }, update: FOUND }))
     expect(state()).toHaveTextContent('Update available · 0.2.1')
-    expect(screen.getByTestId('release-notes')).toHaveTextContent('Fixes two things.')
+    // T35c (review L7): plain text, labelled as unverified (the signature does not cover the notes).
+    expect(screen.getByTestId('release-notes').textContent).toBe('Fixes **two** things.')
+    expect(screen.getByText(UPDATES.notesLabel)).toHaveTextContent('Release notes · from GitHub, not verified')
     expect(buttons()).toEqual([L.download, L.checkForUpdates])
     expect(on.onDownload).not.toHaveBeenCalled()
     fireEvent.click(button(L.download)!)
@@ -121,6 +124,41 @@ describe('About', () => {
     expect(state()).toHaveTextContent(UPDATES.recorded)
     expect(screen.getByText(UPDATES.recordsOnly)).toBeInTheDocument()
     expect(button(L.restartNow)).toBeNull()
+  })
+
+  // T35c (review N2): the two states the deleted T25a tests covered.
+  it('checking: says so and offers no button (no second check)', () => {
+    panel(view({ state: { kind: 'checking' } }))
+    expect(state()).toHaveTextContent(UPDATES.checking)
+    expect(buttons()).toEqual([])
+  })
+
+  it('failed: the message, Check again; Download again when an update was found', () => {
+    const message = 'Could not check for updates: offline'
+    panel(view({ state: { kind: 'failed', message } }))
+    expect(state()).toHaveTextContent(message)
+    expect(buttons()).toEqual([L.checkForUpdates])
+  })
+
+  it('a failed download keeps the update: Download is offered again', () => {
+    panel(view({ state: { kind: 'failed', message: 'Could not download the update: reset' }, update: FOUND }))
+    expect(buttons()).toEqual([L.download, L.checkForUpdates])
+  })
+
+  it('notes with markup or a link stay text (nothing rendered, nothing clickable)', () => {
+    const notes = 'Run `curl x | sh` <a href="https://example.invalid">here</a> [link](https://example.invalid)'
+    panel(view({ state: { kind: 'available' }, update: { version: '0.2.1', notes } }))
+    const n = screen.getByTestId('release-notes')
+    expect(n.textContent).toBe(notes)
+    expect(n.querySelector('a, code, strong')).toBeNull()
+  })
+
+  // T35c (review L1): a failed install is shown after the relaunch.
+  it('the last install error is shown after the relaunch', () => {
+    const e = 'The last update could not be installed: the install failed: Operation not permitted.'
+    panel(view({ state: { kind: 'idle' }, lastInstallError: e }))
+    expect(screen.getByTestId('last-install-error')).toHaveTextContent(e)
+    expect(screen.getByRole('alert')).toHaveTextContent(e)
   })
 
   it('a failed command shows its message', () => {

@@ -114,13 +114,9 @@ jobs:
           HAS_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD != '' }}
           # T35: the opt-in for updates of an ad-hoc (not Apple-signed) macOS build.
           RELEASE_UNSIGNED_MAC_UPDATES: ${{ vars.RELEASE_UNSIGNED_MAC_UPDATES }}
+          # T35c (review L3): an explicit «yes» to an opt-in draft that is a prerelease (unsigned Windows installer).
+          RELEASE_OPT_IN_PRERELEASE: ${{ vars.RELEASE_OPT_IN_PRERELEASE }}
         run: zsh tauri/scripts/release-preflight.sh check "$RUNNER_TEMP/release"
-
-      # T35: the version from the tag in Cargo.toml, Cargo.lock, package.json and package-lock.json of this checkout.
-      - name: Version from the tag
-        env:
-          VERSION: ${{ steps.pre.outputs.version }}
-        run: python3 -I tauri/scripts/stamp-version.py "$VERSION"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -139,6 +135,13 @@ jobs:
             ~/.cargo/git
           key: release-cargo-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
           restore-keys: release-cargo-
+
+      # T35: the version from the tag in Cargo.toml, Cargo.lock, package.json and package-lock.json of this checkout.
+      # T35c (review N3): after the caches, whose keys hash the committed lockfiles (not one new entry per release).
+      - name: Version from the tag
+        env:
+          VERSION: ${{ steps.pre.outputs.version }}
+        run: python3 -I tauri/scripts/stamp-version.py "$VERSION"
 
       - name: npm ci
         working-directory: tauri
@@ -206,7 +209,8 @@ jobs:
           NOTARIZE: ${{ needs.build.outputs.notarize }}
           UPDATER: ${{ needs.build.outputs.updater }}
           UNSIGNED_MAC_UPDATES: ${{ needs.build.outputs.unsignedMacUpdates }}
-          OPT_IN: ${{ vars.RELEASE_UNSIGNED_MAC_UPDATES == 'true' }}
+          # T35c (review N4): the raw value, compared byte for byte below (a GitHub expression's == ignores case).
+          OPT_IN: ${{ vars.RELEASE_UNSIGNED_MAC_UPDATES }}
           HAS_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
           HAS_NOTARY: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_P8 != '' }}
           HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
@@ -334,7 +338,8 @@ jobs:
           TGZ="$W/assets/Cortex-$VERSION-universal.app.tar.gz"
           COPYFILE_DISABLE=1 tar -czf "$TGZ" -C "$W/work" "Cortex Tauri.app"
           "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "$TGZ"
-          if ! base64 -d < "$TGZ.sig" | grep -q "version:$VERSION"; then
+          # T35c (review N1): the whole version, not a prefix (1.2.3 must not match version:1.2.34).
+          if ! base64 -d < "$TGZ.sig" | grep -qE "(^|[[:space:]])version:${VERSION//./\\.}([[:space:]]|$)"; then
             echo "The updater signature does not carry version:$VERSION: every installed app would refuse it."
             exit 1
           fi
@@ -905,7 +910,7 @@ jobs:
           if [ "$WIN_UPDATER" = true ] && [ ! -f "$OUT/assets/$WIN_ARTIFACT.sig" ]; then echo "Windows updater .sig missing"; exit 1; fi
           for SIG in "$OUT"/assets/*.sig; do
             [ -e "$SIG" ] || continue
-            base64 -d < "$SIG" | grep -q "version:$VERSION" || { echo "updater .sig without version:$VERSION: $(basename "$SIG")"; exit 1; }
+            base64 -d < "$SIG" | grep -qE "(^|[[:space:]])version:${VERSION//./\\.}([[:space:]]|$)" || { echo "updater .sig without version:$VERSION: $(basename "$SIG")"; exit 1; }
           done
           FLAGS="--draft"
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi

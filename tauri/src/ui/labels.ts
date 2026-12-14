@@ -328,8 +328,9 @@ export type LabelKey = keyof typeof L
 
 /** T25a: Settings › Updates; T35 (I34): About (prose). */
 export const UPDATES = {
-  notConfigured: 'Updates are not available in this build (no updater key).',
-  notConfiguredHint: 'A build made by the release workflow with an updater key checks GitHub Releases; this one makes no request.',
+  /** T35c (review L2): neutral, true of every inert build. */
+  notConfigured: 'Updates are not enabled in this build.',
+  notConfiguredHint: 'A release build with updates enabled checks GitHub Releases; this one makes no request.',
   unsigned: 'Updates from GitHub (not Apple-signed)',
   idle: 'No check yet.',
   checking: 'Checking for updates…',
@@ -347,6 +348,8 @@ export const UPDATES = {
   installing: (v: string) => `Cortex is restarting to install ${v}…`,
   recorded: 'The update verified. This build does not install it.',
   restartNote: 'Restart now closes Cortex the usual way (agents, terminals and Sessions stop; terminals come back as Paused · restart), installs the update and reopens Cortex.',
+  /** T35c (review L7): the notes come from the release page; the signature does not cover them. */
+  notesLabel: 'Release notes · from GitHub, not verified',
   settingsLink: 'Updates live in About: the version, the update found, its notes, Download and Restart.',
 }
 

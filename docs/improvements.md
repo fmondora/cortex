@@ -1431,6 +1431,9 @@ inside the app.*
   notarization (macOS) or Authenticode (Windows) exist. In that build About shows the version and one line,
   «Updates are not available for this build (it is not signed)». It shows no Download button and makes no
   network request.
+  *Amended by T35 (14 Dec 2026, `docs/impl/T35-updates-in-about.md`): for macOS only, the repository variable
+  `RELEASE_UNSIGNED_MAC_UPDATES=true` gives an ad-hoc (not Apple-signed) build the updater, protected by the Tauri
+  updater key alone; About then says «Updates from GitHub (not Apple-signed)». Windows still needs Authenticode.*
 - Debug builds use the recorder and never install.
 
 **Acceptance criteria.**

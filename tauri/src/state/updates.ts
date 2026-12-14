@@ -1,6 +1,6 @@
-// T25a: the in-app updater's state for Settings › Updates and the dot on the Settings entry. Rust owns
-// it (`updates.rs`) and sends `update-changed`; this store asks and shows. Nothing downloads or installs
-// except `install()`, which only the Install button calls.
+// T25a: the in-app updater's state; T35 (I34): shown in About, with the dot on the rail. Rust owns it
+// (`updates.rs`) and sends `update-changed`; this store asks and shows. Nothing downloads except
+// `download()`, which only the Download button calls; nothing installs except Restart now or a quit.
 
 import { create } from 'zustand'
 import type { IpcClient } from '../ipc/client'
@@ -17,10 +17,11 @@ type UpdatesState = {
   /** After the first paint: the first check may start (nothing in an inert build). */
   windowShown(api: IpcClient): Promise<void>
   check(api: IpcClient): Promise<void>
-  install(api: IpcClient): Promise<void>
-  restart(api: IpcClient): Promise<void>
-  /** T30c (Windows): «Install and restart», only from «Ready to install». */
-  installAndRestart(api: IpcClient): Promise<void>
+  /** T35: downloads and verifies; the update is then kept on disk («Restart now» / «Later»). */
+  download(api: IpcClient): Promise<void>
+  cancel(api: IpcClient): Promise<void>
+  later(api: IpcClient): Promise<void>
+  restartNow(api: IpcClient): Promise<void>
 }
 
 export const useUpdates = create<UpdatesState>()((set) => {
@@ -39,11 +40,16 @@ export const useUpdates = create<UpdatesState>()((set) => {
     load: (api) => run(() => api.updaterStatus()),
     windowShown: (api) => run(() => api.updaterWindowShown()),
     check: (api) => run(() => api.updaterCheck()),
-    install: (api) => run(() => api.updaterInstall()),
-    restart: (api) => run(() => api.updaterRestart()),
-    installAndRestart: (api) => run(() => api.updaterInstallAndRestart()),
+    download: (api) => run(() => api.updaterDownload()),
+    cancel: (api) => run(() => api.updaterCancel()),
+    later: (api) => run(() => api.updaterLater()),
+    restartNow: (api) => run(() => api.updaterRestartNow()),
   }
 })
 
-/** The dot on the Settings entry: an update was found and is not installed yet (T30c: nor installing). */
-export const updateFound = (v: UpdateView | null) => !!v?.update && v.state.kind !== 'restartToFinish' && v.state.kind !== 'installing'
+/**
+ * The dot on the rail (T35: it opens About): an update was found and still asks for something: to be
+ * downloaded, or (downloaded) a Restart now / Later answer. Not after «Later», nor while installing.
+ */
+export const updateFound = (v: UpdateView | null) =>
+  !!v?.update && !['later', 'installing', 'recorded'].includes(v.state.kind)

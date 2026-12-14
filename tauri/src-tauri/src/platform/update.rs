@@ -8,6 +8,9 @@
 //!   Gatekeeper at relaunch. Windows: nothing to do.
 //! - [`translocated`]: macOS runs an app that was never moved out of a quarantined download from a random
 //!   read-only path (App Translocation); the updater cannot replace it there.
+//! - [`replaceable`]: whether the user can replace the installed bundle without an administrator. When not,
+//!   the plugin asks for one through `run_on_main_thread`, which cannot run while Cortex installs on the main
+//!   thread (at the end of the quit path, or before the window at launch): such a Cortex gets no Download.
 
 use std::path::Path;
 
@@ -20,6 +23,18 @@ pub fn strip_quarantine(bundle: &Path) -> std::io::Result<usize> {
 /// Whether the running app is translocated (macOS), from its executable's path.
 pub fn translocated(exe: &Path) -> bool {
     imp::translocated(exe)
+}
+
+/// Whether `bundle` and the folder holding it are writable by this user (macOS); always `true` elsewhere
+/// (Windows: the per-user NSIS install).
+pub fn replaceable(bundle: &Path) -> bool {
+    imp::replaceable(bundle)
+}
+
+/// The installed app bundle the updater replaces (macOS: the `.app` around the executable); `None`
+/// elsewhere, or for a bare executable (`cargo run`, the smokes).
+pub fn installed_bundle(exe: &Path) -> Option<std::path::PathBuf> {
+    imp::installed_bundle(exe)
 }
 
 #[cfg(target_os = "macos")]
@@ -63,6 +78,26 @@ mod imp {
 
     pub fn translocated(exe: &Path) -> bool {
         exe.to_string_lossy().contains("/AppTranslocation/")
+    }
+
+    pub fn replaceable(bundle: &Path) -> bool {
+        let writable = |p: &Path| {
+            CString::new(p.as_os_str().as_bytes())
+                // SAFETY: a NUL-terminated string that outlives the call.
+                .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
+        };
+        writable(bundle) && bundle.parent().is_some_and(writable)
+    }
+
+    pub fn installed_bundle(exe: &Path) -> Option<std::path::PathBuf> {
+        // <bundle>.app/Contents/MacOS/<executable>
+        let macos = exe.parent()?;
+        let contents = macos.parent()?;
+        let bundle = contents.parent()?;
+        (macos.file_name()? == "MacOS"
+            && contents.file_name()? == "Contents"
+            && bundle.extension()? == "app")
+            .then(|| bundle.to_path_buf())
     }
 
     #[cfg(test)]
@@ -116,6 +151,14 @@ mod imp {
     pub fn translocated(_exe: &Path) -> bool {
         false
     }
+
+    pub fn installed_bundle(_exe: &Path) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub fn replaceable(_bundle: &Path) -> bool {
+        true
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -164,5 +207,34 @@ mod tests {
         assert!(!translocated(Path::new(
             "/Applications/Cortex Tauri.app/Contents/MacOS/cortex-tauri"
         )));
+        assert_eq!(
+            installed_bundle(Path::new("/Applications/Cortex Tauri.app/Contents/MacOS/cortex-tauri")),
+            Some("/Applications/Cortex Tauri.app".into())
+        );
+        assert_eq!(installed_bundle(Path::new("/x/target/debug/cortex-tauri")), None);
+    }
+
+    #[test]
+    fn a_bundle_in_a_folder_the_user_cannot_write_is_not_replaceable() {
+        let dir = tempfile::Builder::new()
+            .prefix("cortex-t35-replaceable")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let app = dir.path().join("Cortex Tauri.app");
+        std::fs::create_dir_all(&app).unwrap();
+        assert!(replaceable(&app));
+        // /System is never writable by a user: a bundle there needs an administrator.
+        assert!(!replaceable(Path::new("/System/Applications/Calculator.app")));
+    }
+
+    /// What About says for each (`updates::blocked_reason`).
+    #[test]
+    fn translocated_or_unreplaceable_apps_get_no_download() {
+        use crate::updates::{blocked_reason, NOT_REPLACEABLE, TRANSLOCATED};
+        let translocated =
+            "/private/var/folders/x/T/AppTranslocation/ABC/d/Cortex Tauri.app/Contents/MacOS/cortex-tauri";
+        assert_eq!(blocked_reason(Path::new(translocated)).as_deref(), Some(TRANSLOCATED));
+        let system = "/System/Applications/Calculator.app/Contents/MacOS/Calculator";
+        assert_eq!(blocked_reason(Path::new(system)).as_deref(), Some(NOT_REPLACEABLE));
     }
 }

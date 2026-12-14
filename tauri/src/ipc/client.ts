@@ -184,6 +184,8 @@ export type AppEvents = {
   closeTab?(): void
   /** T21c: «Settings…» (⌘,) from the app menu. */
   openSettings?(): void
+  /** T35: the menu's «About …»: the in-app About view. */
+  openAbout?(): void
   /** T18c: the search index's progress (throttled by Rust). */
   knowledgeIndexChanged?(s: IndexStatus): void
   /** T20b: «To triage» items or their state changed. */
@@ -504,12 +506,13 @@ export type IpcClient = {
   /** T25a: the window is shown: the first check (and the 6 h timer) may start; nothing in an inert build. */
   updaterWindowShown(): Promise<UpdateView>
   updaterCheck(): Promise<UpdateView>
-  /** T25a: only from the Install click. */
-  updaterInstall(): Promise<UpdateView>
-  updaterRestart(): Promise<void>
-  /** T30c (Windows): the second click; Cortex quits and the installer runs (a debug build records). */
-  updaterInstallAndRestart(): Promise<UpdateView>
-  smokeUpdatesReport(report: UpdatesSmoke): Promise<void>
+  /** T35: Download (verified, then kept on disk), Cancel, Later, Restart now. */
+  updaterDownload(): Promise<UpdateView>
+  updaterCancel(): Promise<UpdateView>
+  updaterLater(): Promise<UpdateView>
+  updaterRestartNow(): Promise<UpdateView>
+  /** T25a smoke; T35: answers the variant that drives the page. */
+  smokeUpdatesReport(report: UpdatesSmoke): Promise<string>
   /** T24a smoke (debug only): what the UI saw; Rust checks the fake's log and the chat on disk. */
   smokeTerminalModeReport(report: TerminalModeSmoke): Promise<void>
   /** T10b: Cortex's effective variant (and the terminal's accent and background) for Claude's theme. */
@@ -854,10 +857,11 @@ export const tauriClient: IpcClient = {
   updaterStatus: () => call<UpdateView>('updater_status'),
   updaterWindowShown: () => call<UpdateView>('updater_window_shown'),
   updaterCheck: () => call<UpdateView>('updater_check'),
-  updaterInstallAndRestart: () => call<UpdateView>('updater_install_and_restart'),
-  updaterInstall: () => call<UpdateView>('updater_install'),
-  updaterRestart: () => call<void>('updater_restart'),
-  smokeUpdatesReport: (report) => call<void>('smoke_updates_report', { report }),
+  updaterDownload: () => call<UpdateView>('updater_download'),
+  updaterCancel: () => call<UpdateView>('updater_cancel'),
+  updaterLater: () => call<UpdateView>('updater_later'),
+  updaterRestartNow: () => call<UpdateView>('updater_restart_now'),
+  smokeUpdatesReport: (report) => call<string>('smoke_updates_report', { report }),
   setTerminalAppearance: (appearance) => call<void>('set_terminal_appearance', { appearance }),
   smokeTerminalThemeReport: (ansi16, marks, errorMarks, error) => call<void>('smoke_terminal_theme_report', { ansi16, marks, errorMarks, error }),
   loadState: () => call<AppStateFile>('load_state'),
@@ -893,6 +897,7 @@ export const tauriClient: IpcClient = {
       listen<PausedNotice>('agent-paused', (e) => h.agentPaused?.(e.payload)),
       listen('close-tab', () => h.closeTab?.()),
       listen('open-settings', () => h.openSettings?.()),
+      listen('open-about', () => h.openAbout?.()),
       listen<IndexStatus>('knowledge-index-changed', (e) => h.knowledgeIndexChanged?.(e.payload)),
       listen('triage-changed', () => h.triageChanged?.()),
       listen<PinsChanged>('pins-changed', (e) => h.pinsChanged?.(e.payload.projectId)),

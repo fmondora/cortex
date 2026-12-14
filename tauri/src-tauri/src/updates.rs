@@ -3,53 +3,50 @@
 //! - The plugin is registered only when its config (`plugins.updater` of the bundled config, which only
 //!   CI adds through an overlay, or `CORTEX_UPDATER_CONFIG` in **debug builds only**) has a non-empty
 //!   `pubkey` and at least one endpoint. Otherwise nothing is registered, no timer runs and no request
-//!   is made: Settings › Updates says so.
+//!   is made: About says so.
 //! - A check after the window is shown (the WebView asks after its first paint, never on the
 //!   cold-open path), then every 6 h, plus «Check for updates». One check at a time.
-//! - Install only on a click: download, signature verified **by the plugin** (`Update::download`
-//!   verifies), install, then «Restart to finish». Debug builds never install: the verified bytes go
-//!   to a recorder (the smoke reads it).
 //! - The update path never reads or writes the data folder.
-//! - T30c (Windows): the plugin's install runs the NSIS installer and exits the process at once, so
-//!   the Install click only downloads and verifies («Ready to install X · Cortex will close and
-//!   reopen»); the second click, «Install and restart», quits through the normal quit path (agent
-//!   sessions, terminals, the instance lock) and the installer runs at the very end of it. Debug
-//!   builds give the second click to the recorder and do not quit. A newer release whose manifest
-//!   has no entry for this platform reads as «up to date» on both systems (§0.4: an unsigned
-//!   platform is left out of `latest.json`).
+//!
+//! T35 (I34, docs/impl/T35-updates-in-about.md): one flow on macOS and Windows, shown in About.
+//! - **Download** (only on the click): the plugin downloads into memory and verifies the signature;
+//!   the bytes and the manifest are then kept on disk in the stage folder (`<app cache dir>/updates`,
+//!   outside the data folder), state `ready`. **Cancel** aborts the download task: nothing is written.
+//! - **Restart now**: the normal quit path (`request_restart`), at whose very end [`Updates::finish_at_exit`]
+//!   installs the kept update and the app relaunches (macOS: Tauri's restart; Windows: the NSIS installer
+//!   reopens Cortex). **Later**: the same install at the end of the next quit (no relaunch), or at the next
+//!   launch before the window opens ([`Updates::install_at_launch`]).
+//! - Before installing, the plugin rebuilds the update from the kept manifest (`restore_update`, offline,
+//!   `requireSignedVersion` forced) and `install` verifies the bytes again. A kept update that is not
+//!   newer than the running app, or does not verify, is deleted, not installed.
+//! - Debug builds never install: Restart now, and a kept update found at launch, go to the recorder.
+//! - After an install on macOS `com.apple.quarantine` is removed from the bundle (`platform::update`).
+//! - A translocated app (macOS: never moved out of a quarantined download) cannot be replaced: About
+//!   says so and Download is refused.
+//! - A newer release whose manifest has no entry for this platform reads as «up to date» (T30c).
 
 use chrono::{DateTime, Duration as CDuration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Debug builds only: a JSON file with the plugin's config (`pubkey`, `endpoints`, …).
 pub const ENV_CONFIG: &str = "CORTEX_UPDATER_CONFIG";
+/// T35, debug builds only: the stage folder (the smokes keep it in /tmp).
+pub const ENV_STAGE_DIR: &str = "CORTEX_UPDATE_DIR";
 /// Between two automatic checks.
 pub const CHECK_INTERVAL_HOURS: i64 = 6;
-pub const NOT_CONFIGURED: &str = "Updates are not configured in this build.";
+pub const NOT_CONFIGURED: &str = "Updates are not available in this build (no updater key).";
 pub const REFUSED: &str = "The update was refused: its signature does not verify.";
-
-/// T30c: how a verified update reaches the disk on this system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InstallFlow {
-    /// macOS: the plugin replaces the app in place; «Restart to finish» relaunches it.
-    InPlace,
-    /// Windows: the plugin starts the installer and exits the process, so the install waits for a
-    /// second click and runs at the end of the normal quit path; the installer reopens Cortex.
-    OnExit,
-}
-
-impl InstallFlow {
-    pub fn current() -> Self {
-        if crate::platform::ui::UPDATE_INSTALLS_ON_EXIT {
-            InstallFlow::OnExit
-        } else {
-            InstallFlow::InPlace
-        }
-    }
-}
+pub const TRANSLOCATED: &str = "Cortex runs from a temporary location because it was opened without being moved to Applications: move it to Applications to get updates.";
+pub const NOT_REPLACEABLE: &str = "Cortex is in a folder you cannot write to, so it cannot update itself: move it to Applications (or a folder of yours) to get updates.";
+/// T35: the commit and the build date `build.rs` embedded (About: «0.2.0 · <commit> · <date>»).
+pub const COMMIT: &str = env!("CORTEX_COMMIT");
+pub const BUILD_DATE: &str = env!("CORTEX_BUILD_DATE");
+const STAGE_BIN: &str = "update.bin";
+const STAGE_JSON: &str = "update.json";
 
 /// The plugin config to register, or `None` (the inert build). `bundled` is `plugins.updater` of the
 /// app config; `override_json` the debug-only file. Pure.
@@ -165,7 +162,7 @@ impl Schedule {
     }
 }
 
-/// What Settings › Updates shows.
+/// What About shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum UpdateState {
@@ -182,15 +179,18 @@ pub enum UpdateState {
     Refused {
         message: String,
     },
-    /// Offline, HTTP error, unreadable manifest: a quiet line, no Attention.
+    /// Offline, HTTP error, unreadable manifest, a write that failed: a quiet line, no Attention.
     Failed {
         message: String,
     },
-    RestartToFinish,
-    /// T30c (Windows): downloaded and verified; «Install and restart» installs it.
-    ReadyToInstall,
-    /// T30c (Windows): «Install and restart» was clicked; Cortex is quitting to run the installer.
+    /// T35: downloaded, verified and kept on disk: «Restart now» / «Later».
+    Ready,
+    /// T35: «Later»: it installs at the next quit or launch.
+    Later,
+    /// T35: «Restart now»: Cortex is quitting to install it.
     Installing,
+    /// T35, debug builds: Restart now gave the verified update to the recorder; nothing installed.
+    Recorded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +205,13 @@ pub struct UpdateInfo {
 pub struct UpdateView {
     pub configured: bool,
     pub current_version: String,
+    /// T35: the short commit hash and the UTC build date of this build.
+    pub commit: String,
+    pub build_date: String,
+    /// T35: an ad-hoc macOS build with the opt-in (About: «Updates from GitHub (not Apple-signed)»).
+    pub unsigned_updates: bool,
+    /// T35: why Download is not possible here (a translocated app), if it is not.
+    pub blocked: Option<String>,
     pub state: UpdateState,
     /// The update found, while there is one to install.
     pub update: Option<UpdateInfo>,
@@ -220,48 +227,123 @@ pub struct Recorded {
     pub sha256: String,
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// T35: an update kept on disk: its bytes (verified by the plugin when downloaded) and the manifest
+/// the plugin rebuilds it from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Staged {
+    pub version: String,
+    pub manifest: Value,
+    pub bytes: Vec<u8>,
+}
+
+/// Writes the update into `dir` (created if missing): the bytes, then the description; each through a
+/// temporary name and a rename, so a half-written update is never read as one.
+pub fn stage_write(dir: &Path, version: &str, manifest: &Value, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let _ = std::fs::remove_file(dir.join(STAGE_JSON));
+    let tmp = dir.join(format!("{STAGE_BIN}.part"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, dir.join(STAGE_BIN))?;
+    let desc = serde_json::json!({ "version": version, "sha256": sha256_hex(bytes), "manifest": manifest });
+    let tmp = dir.join(format!("{STAGE_JSON}.part"));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&desc).unwrap_or_default())?;
+    std::fs::rename(&tmp, dir.join(STAGE_JSON))
+}
+
+/// The kept update, if there is a complete one whose bytes are those that were kept (sha256). The
+/// signature is verified by the plugin before any install, not here.
+pub fn stage_read(dir: &Path) -> Option<Staged> {
+    let desc: Value = serde_json::from_slice(&std::fs::read(dir.join(STAGE_JSON)).ok()?).ok()?;
+    let version = desc.get("version")?.as_str()?.to_string();
+    let sha = desc.get("sha256")?.as_str()?.to_string();
+    let manifest = desc.get("manifest")?.clone();
+    let bytes = std::fs::read(dir.join(STAGE_BIN)).ok()?;
+    (sha256_hex(&bytes) == sha).then_some(Staged {
+        version,
+        manifest,
+        bytes,
+    })
+}
+
+/// Whether anything of an update is kept (complete or not).
+pub fn stage_exists(dir: &Path) -> bool {
+    [STAGE_BIN, STAGE_JSON]
+        .iter()
+        .any(|f| dir.join(f).exists() || dir.join(format!("{f}.part")).exists())
+}
+
+/// Deletes the kept update (only Cortex's own files in the folder).
+pub fn stage_clear(dir: &Path) {
+    for f in [STAGE_BIN, STAGE_JSON] {
+        let _ = std::fs::remove_file(dir.join(f));
+        let _ = std::fs::remove_file(dir.join(format!("{f}.part")));
+    }
+}
+
+/// The stage folder: `CORTEX_UPDATE_DIR` in debug builds, else `<app cache dir>/updates`. `None` when
+/// it would sit inside the data folder (the update path never touches it).
+pub fn stage_dir_for(cache_dir: Option<PathBuf>, data_dir: &Path) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    let over = std::env::var_os(ENV_STAGE_DIR)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    #[cfg(not(debug_assertions))]
+    let over: Option<PathBuf> = None;
+    let dir = over.or_else(|| cache_dir.map(|c| c.join("updates")))?;
+    if dir.starts_with(data_dir) || data_dir.starts_with(&dir) {
+        return None;
+    }
+    Some(dir)
+}
+
 type Emit = Arc<dyn Fn(&UpdateView) + Send + Sync>;
+type Cancel = Box<dyn Fn() + Send + Sync>;
 
 pub struct Updates {
     configured: bool,
     current_version: String,
+    unsigned_updates: AtomicBool,
+    blocked: Option<String>,
     records_only: bool,
     state: Mutex<UpdateState>,
     schedule: Mutex<Schedule>,
     pending: Mutex<Option<tauri_plugin_updater::Update>>,
-    flow: InstallFlow,
-    /// T30c (Windows): the verified bytes, from the Install click until «Install and restart».
-    verified: Mutex<Option<(String, Vec<u8>)>>,
-    /// T30c (Windows): «Install and restart» in a build that installs: the installer runs on exit.
-    install_on_exit: AtomicBool,
+    /// T35: where the verified update is kept (set in `setup`, from the app's cache folder).
+    stage_dir: Mutex<Option<PathBuf>>,
+    /// T35: aborts the running download (Cancel).
+    cancel: Mutex<Option<Cancel>>,
+    cancelled: AtomicBool,
+    /// T35: «Restart now» in a build that installs: the quit path installs and relaunches.
+    restart_requested: AtomicBool,
     recorded: Mutex<Vec<Recorded>>,
-    installing: AtomicBool,
+    downloading: AtomicBool,
     timer: AtomicBool,
-    /// Install clicks that reached a download (the smoke: none before the click).
+    /// Download clicks that reached a download (the smoke: none before the click).
     downloads: AtomicUsize,
     emit: Mutex<Option<Emit>>,
 }
 
 impl Updates {
     pub fn new(configured: bool, current_version: &str) -> Arc<Self> {
-        Self::with_flow(
-            configured,
-            current_version,
-            InstallFlow::current(),
-            cfg!(debug_assertions),
-        )
+        Self::with_recorder(configured, current_version, cfg!(debug_assertions))
     }
 
-    /// `new` with the system's flow and the recorder chosen by the caller (the tests).
-    pub fn with_flow(
-        configured: bool,
-        current_version: &str,
-        flow: InstallFlow,
-        records_only: bool,
-    ) -> Arc<Self> {
+    /// `new` with the recorder chosen by the caller (the tests).
+    pub fn with_recorder(configured: bool, current_version: &str, records_only: bool) -> Arc<Self> {
+        let blocked = std::env::current_exe().ok().and_then(|exe| blocked_reason(&exe));
         Arc::new(Updates {
             configured,
             current_version: current_version.into(),
+            unsigned_updates: AtomicBool::new(false),
+            blocked,
             records_only,
             state: Mutex::new(if configured {
                 UpdateState::Idle
@@ -270,15 +352,22 @@ impl Updates {
             }),
             schedule: Mutex::new(Schedule::default()),
             pending: Mutex::new(None),
-            flow,
-            verified: Mutex::new(None),
-            install_on_exit: AtomicBool::new(false),
+            stage_dir: Mutex::new(None),
+            cancel: Mutex::new(None),
+            cancelled: AtomicBool::new(false),
+            restart_requested: AtomicBool::new(false),
             recorded: Mutex::new(vec![]),
-            installing: AtomicBool::new(false),
+            downloading: AtomicBool::new(false),
             timer: AtomicBool::new(false),
             downloads: AtomicUsize::new(0),
             emit: Mutex::new(None),
         })
+    }
+
+    /// T35: the build's opt-in flag (`plugins.cortex.unsignedMacUpdates` of the bundled config).
+    pub fn set_unsigned_updates(&self, on: bool) {
+        self.unsigned_updates
+            .store(on && self.configured, Ordering::SeqCst);
     }
 
     pub fn configured(&self) -> bool {
@@ -289,8 +378,23 @@ impl Updates {
         *self.emit.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
+    pub fn set_stage_dir(&self, dir: Option<PathBuf>) {
+        *self.stage_dir.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+    }
+
+    pub fn stage_dir(&self) -> Option<PathBuf> {
+        self.stage_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn state(&self) -> UpdateState {
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     pub fn view(&self) -> UpdateView {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let state = self.state();
         let update = self
             .pending
             .lock()
@@ -303,6 +407,10 @@ impl Updates {
         UpdateView {
             configured: self.configured,
             current_version: self.current_version.clone(),
+            commit: COMMIT.into(),
+            build_date: BUILD_DATE.into(),
+            unsigned_updates: self.unsigned_updates.load(Ordering::SeqCst),
+            blocked: self.blocked.clone().filter(|_| self.configured),
             state,
             update,
             records_only: self.records_only,
@@ -343,12 +451,12 @@ impl Updates {
 
     fn busy(&self) -> bool {
         matches!(
-            *self.state.lock().unwrap_or_else(|e| e.into_inner()),
+            self.state(),
             UpdateState::Downloading { .. }
-                | UpdateState::RestartToFinish
-                | UpdateState::ReadyToInstall
+                | UpdateState::Ready
+                | UpdateState::Later
                 | UpdateState::Installing
-        ) || self.installing.load(Ordering::SeqCst)
+        ) || self.downloading.load(Ordering::SeqCst)
     }
 
     /// A check, if one may start now (automatic: when due; manual: whenever none runs).
@@ -394,169 +502,268 @@ impl Updates {
         self.set(next);
     }
 
-    /// The Install click: download (the plugin verifies the signature), then install, or the
-    /// recorder in debug builds. A signature that does not verify leaves everything untouched.
-    pub async fn install(&self) -> Result<(), String> {
+    /// Whether Download may start now (an update found, nothing downloading or kept).
+    fn may_download(&self) -> Result<(), String> {
+        if let Some(b) = &self.blocked {
+            return Err(b.clone());
+        }
+        match self.state() {
+            UpdateState::Available | UpdateState::Refused { .. } | UpdateState::Failed { .. } => {}
+            UpdateState::Downloading { .. } => return Err("The update is already downloading.".into()),
+            UpdateState::Ready | UpdateState::Later | UpdateState::Installing => {
+                return Err("The update is downloaded: Restart now installs it.".into())
+            }
+            _ => return Err("There is no update to download.".into()),
+        }
+        Ok(())
+    }
+
+    /// The Download click: the plugin downloads and verifies (in a task Cancel can abort), then the
+    /// verified update is kept on disk. A signature that does not verify keeps nothing.
+    pub async fn download(self: &Arc<Self>) -> Result<(), String> {
         let Some(update) = self
             .pending
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
         else {
-            return Err("There is no update to install.".into());
+            return Err("There is no update to download.".into());
         };
-        // T30c (Windows): once verified, the next step is «Install and restart», not a new download.
-        if matches!(
-            *self.state.lock().unwrap_or_else(|e| e.into_inner()),
-            UpdateState::ReadyToInstall | UpdateState::Installing
-        ) {
-            return Err("The update is downloaded: Install and restart installs it.".into());
+        self.may_download()?;
+        if self.downloading.swap(true, Ordering::SeqCst) {
+            return Err("The update is already downloading.".into());
         }
-        if self.installing.swap(true, Ordering::SeqCst) {
-            return Err("The update is already being installed.".into());
-        }
+        self.cancelled.store(false, Ordering::SeqCst);
         self.downloads.fetch_add(1, Ordering::SeqCst);
         self.set(UpdateState::Downloading {
             received: 0,
             total: None,
         });
-        let mut received: u64 = 0;
-        let mut last_emit: u64 = 0;
-        let downloaded = update
-            .download(
-                |chunk, total| {
-                    received += chunk as u64;
-                    // Progress at most every 256 KB (events are for rare changes).
-                    if received - last_emit >= 256 * 1024 || Some(received) == total {
-                        last_emit = received;
-                        self.set(UpdateState::Downloading { received, total });
-                    }
-                },
-                || {},
-            )
-            .await;
-        let outcome = match downloaded {
-            Err(e) if is_signature_error(&e) => UpdateState::Refused {
-                message: REFUSED.into(),
-            },
+        let me = Arc::clone(self);
+        let task_update = update.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            let mut received: u64 = 0;
+            let mut last_emit: u64 = 0;
+            task_update
+                .download(
+                    |chunk, total| {
+                        received += chunk as u64;
+                        // Progress at most every 256 KB (events are for rare changes).
+                        if received - last_emit >= 256 * 1024 || Some(received) == total {
+                            last_emit = received;
+                            me.set(UpdateState::Downloading { received, total });
+                        }
+                    },
+                    || {},
+                )
+                .await
+        });
+        let abort = task.inner().abort_handle();
+        *self.cancel.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move || abort.abort()));
+        let result = task.await;
+        *self.cancel.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let outcome = match result {
+            Err(_) if self.cancelled.swap(false, Ordering::SeqCst) => UpdateState::Available,
             Err(e) => UpdateState::Failed {
                 message: format!("Could not download the update: {e}"),
             },
-            Ok(bytes) => self.verified_update(&update.version, bytes, |b| update.install(b)),
+            Ok(Err(e)) if is_signature_error(&e) => UpdateState::Refused {
+                message: REFUSED.into(),
+            },
+            Ok(Err(e)) => UpdateState::Failed {
+                message: format!("Could not download the update: {e}"),
+            },
+            Ok(Ok(bytes)) => self.keep(&update.version, &update.raw_json, &bytes),
         };
-        self.installing.store(false, Ordering::SeqCst);
+        self.downloading.store(false, Ordering::SeqCst);
         self.set(outcome);
         Ok(())
     }
 
-    /// After the plugin verified the download (the Install click). macOS: installed in place (or
-    /// recorded in a debug build), then «Restart to finish». Windows (T30c): nothing is installed
-    /// or recorded yet: the bytes wait for «Install and restart». `install` is the plugin's.
-    fn verified_update(
-        &self,
-        version: &str,
-        bytes: Vec<u8>,
-        install: impl FnOnce(&[u8]) -> Result<(), tauri_plugin_updater::Error>,
-    ) -> UpdateState {
-        if self.flow == InstallFlow::OnExit {
-            *self.verified.lock().unwrap_or_else(|e| e.into_inner()) =
-                Some((version.into(), bytes));
-            return UpdateState::ReadyToInstall;
-        }
-        if self.records_only {
-            self.record(version, &bytes);
-            return UpdateState::RestartToFinish;
-        }
-        match install(&bytes) {
-            Ok(()) => UpdateState::RestartToFinish,
-            Err(e) if is_signature_error(&e) => UpdateState::Refused {
-                message: REFUSED.into(),
-            },
-            Err(e) => UpdateState::Failed {
-                message: format!("Could not install the update: {e}"),
-            },
+    /// Cancel: aborts the running download (the plugin holds it in memory: nothing is left on disk).
+    /// `false` when no download runs.
+    pub fn cancel(&self) -> bool {
+        let Some(abort) = self.cancel.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return false;
+        };
+        self.cancelled.store(true, Ordering::SeqCst);
+        abort();
+        true
+    }
+
+    /// After the plugin verified a download: keep it on disk, then «Restart now» / «Later».
+    fn keep(&self, version: &str, manifest: &Value, bytes: &[u8]) -> UpdateState {
+        let Some(dir) = self.stage_dir() else {
+            return UpdateState::Failed {
+                message: "Could not keep the update: no folder for it.".into(),
+            };
+        };
+        match stage_write(&dir, version, manifest, bytes) {
+            Ok(()) => UpdateState::Ready,
+            Err(e) => {
+                stage_clear(&dir);
+                UpdateState::Failed {
+                    message: format!("Could not keep the update: {e}"),
+                }
+            }
         }
     }
 
     fn record(&self, version: &str, bytes: &[u8]) {
-        use sha2::{Digest, Sha256};
-        let sha = Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
         self.recorded
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(Recorded {
                 version: version.into(),
                 bytes: bytes.len(),
-                sha256: sha,
+                sha256: sha256_hex(bytes),
             });
     }
 
-    /// T30c (Windows): «Install and restart», the second click. Only from «Ready to install».
-    /// `Ok(true)`: the caller quits through the normal quit path, at whose end
-    /// [`Updates::take_install_on_exit`] hands the update to the installer. A debug build gives the
-    /// verified bytes to the recorder instead and answers `Ok(false)`: it neither installs nor quits.
-    pub fn install_and_restart(&self) -> Result<bool, String> {
-        if self.flow != InstallFlow::OnExit
-            || *self.state.lock().unwrap_or_else(|e| e.into_inner()) != UpdateState::ReadyToInstall
-        {
-            return Err("There is no downloaded update to install.".into());
+    /// «Later»: only from `ready`. The kept update installs at the next quit or launch.
+    pub fn later(&self) -> Result<(), String> {
+        if self.state() != UpdateState::Ready {
+            return Err("There is no downloaded update.".into());
         }
-        let Some((version, bytes)) = self
-            .verified
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        else {
-            return Err("There is no downloaded update to install.".into());
+        self.set(UpdateState::Later);
+        Ok(())
+    }
+
+    /// «Restart now», from `ready` or `later`. `Ok(true)`: the caller restarts through the normal quit
+    /// path, at whose end [`Self::finish_at_exit`] installs. A debug build gives the kept update to the
+    /// recorder instead (and deletes it) and answers `Ok(false)`: it neither installs nor quits.
+    pub fn restart_now(&self) -> Result<bool, String> {
+        if !matches!(self.state(), UpdateState::Ready | UpdateState::Later) {
+            return Err("There is no downloaded update.".into());
+        }
+        let dir = self.stage_dir();
+        let Some(staged) = dir.as_deref().and_then(stage_read) else {
+            if let Some(d) = &dir {
+                stage_clear(d);
+            }
+            self.set(UpdateState::Failed {
+                message: "The downloaded update is gone: download it again.".into(),
+            });
+            return Err("The downloaded update is gone: download it again.".into());
         };
         if self.records_only {
-            self.record(&version, &bytes);
-            self.set(UpdateState::RestartToFinish);
+            self.record(&staged.version, &staged.bytes);
+            if let Some(d) = &dir {
+                stage_clear(d);
+            }
+            self.set(UpdateState::Recorded);
             return Ok(false);
         }
-        self.install_on_exit.store(true, Ordering::SeqCst);
+        self.restart_requested.store(true, Ordering::SeqCst);
         self.set(UpdateState::Installing);
         Ok(true)
     }
 
-    /// Whether «Install and restart» asked for the installer at exit (never in a debug build).
-    #[cfg(test)]
-    fn installs_on_exit(&self) -> bool {
-        self.install_on_exit.load(Ordering::SeqCst)
+    /// Whether «Restart now» asked for the install and the relaunch.
+    pub fn restart_requested(&self) -> bool {
+        self.restart_requested.load(Ordering::SeqCst)
     }
 
-    /// At the very end of the quit path (agents, terminals and the lock already released): the
-    /// update and its verified bytes, once, if «Install and restart» asked for them.
-    pub fn take_install_on_exit(&self) -> Option<(tauri_plugin_updater::Update, Vec<u8>)> {
-        if !self.install_on_exit.swap(false, Ordering::SeqCst) {
-            return None;
+    /// The end of the quit path (agents, terminals and the lock already released): a kept update is
+    /// installed now, after Restart now or Later. Debug builds leave it on disk (the launch smoke reads it).
+    /// macOS returns, and the app relaunches only after Restart now; on Windows the plugin starts the
+    /// installer and exits (it reopens Cortex only after Restart now).
+    pub fn finish_at_exit(&self, app: &tauri::AppHandle) {
+        if !self.configured || self.records_only {
+            return;
         }
-        let update = self
-            .pending
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()?;
-        let (_, bytes) = self
-            .verified
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()?;
-        Some((update, bytes))
+        if !matches!(self.state(), UpdateState::Ready | UpdateState::Later | UpdateState::Installing) {
+            return;
+        }
+        let relaunch = self.restart_requested();
+        if let Err(e) = self.install_staged(app, relaunch) {
+            eprintln!("Cortex: the update could not be installed: {e}");
+        }
     }
 
-    /// «Restart to finish»: only after an install, and never in a build that only records.
-    pub fn may_restart(&self) -> Result<(), String> {
+    /// At launch, before the window: a kept update is verified and installed (release builds) or
+    /// recorded (debug builds). `Ok(true)`: a release build installed it and the caller relaunches
+    /// (Windows never gets here: the installer took over). Nothing kept: `Ok(false)`.
+    pub fn install_at_launch(&self, app: &tauri::AppHandle) -> Result<bool, String> {
+        if !self.configured {
+            return Ok(false);
+        }
+        self.install_staged(app, true)
+    }
+
+    /// Rebuilds the kept update from its manifest (offline) and installs it: the plugin verifies the
+    /// bytes again. Not newer than the running app, or not verifying: deleted, not installed.
+    fn install_staged(&self, app: &tauri::AppHandle, relaunch: bool) -> Result<bool, String> {
+        use tauri_plugin_updater::UpdaterExt;
+        let Some(dir) = self.stage_dir() else {
+            return Ok(false);
+        };
+        if !stage_exists(&dir) {
+            return Ok(false);
+        }
+        let Some(staged) = stage_read(&dir) else {
+            stage_clear(&dir);
+            return Err("the kept update is incomplete: deleted".into());
+        };
+        let restored = app
+            .updater()
+            .and_then(|u| u.restore_update(staged.manifest.clone()));
+        let update = match restored {
+            Ok(Some(u)) if u.version == staged.version => u,
+            Ok(Some(_)) => {
+                stage_clear(&dir);
+                return Err("the kept update does not match its manifest: deleted".into());
+            }
+            Ok(None) => {
+                stage_clear(&dir);
+                return Ok(false);
+            }
+            Err(e) => {
+                stage_clear(&dir);
+                return Err(format!("the kept update cannot be restored ({e}): deleted"));
+            }
+        };
+        if let Err(e) = update.verify(&staged.bytes) {
+            stage_clear(&dir);
+            return Err(format!("the kept update does not verify ({e}): deleted"));
+        }
+        // Never the plugin's administrator prompt here (main thread): see `blocked_reason`.
+        if let Some(reason) = std::env::current_exe().ok().and_then(|e| blocked_reason(&e)) {
+            stage_clear(&dir);
+            return Err(format!("{reason} (the kept update was deleted)"));
+        }
         if self.records_only {
-            return Err("This build records updates instead of installing them.".into());
+            self.record(&staged.version, &staged.bytes);
+            stage_clear(&dir);
+            return Ok(false);
         }
-        if *self.state.lock().unwrap_or_else(|e| e.into_inner()) != UpdateState::RestartToFinish {
-            return Err("There is no installed update to restart into.".into());
+        let update = update.restart_after_install(relaunch);
+        let result = update.install(&staged.bytes);
+        stage_clear(&dir);
+        match result {
+            Ok(()) => {
+                if let Ok(exe) = std::env::current_exe() {
+                    if let Some(bundle) = crate::platform::update::installed_bundle(&exe) {
+                        let _ = crate::platform::update::strip_quarantine(&bundle);
+                    }
+                }
+                Ok(true)
+            }
+            Err(e) => Err(format!("the install failed: {e}")),
         }
-        Ok(())
     }
+}
+
+/// T35: why this app cannot update itself, from its executable's path: translocated (macOS), or a bundle
+/// the user cannot replace without an administrator (the plugin would ask for one on the main thread,
+/// where the install runs: it could never answer). A bare executable (debug builds) is never blocked.
+pub fn blocked_reason(exe: &Path) -> Option<String> {
+    use crate::platform::update as p;
+    if p::translocated(exe) {
+        return Some(TRANSLOCATED.into());
+    }
+    let bundle = p::installed_bundle(exe)?;
+    (!p::replaceable(&bundle)).then(|| NOT_REPLACEABLE.into())
 }
 
 /// What a failed check shows. T30c: a manifest with a newer release but no entry for this platform
@@ -774,90 +981,149 @@ mod tests {
         }
     }
 
-    fn never_installs(_: &[u8]) -> Result<(), tauri_plugin_updater::Error> {
-        panic!("the installer was reached from the Install click")
+    fn staged_dir(tag: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("cortex-t35-{tag}"))
+            .tempdir_in("/tmp")
+            .unwrap()
     }
 
-    /// T30c: on Windows the Install click only downloads and verifies; the installer path (the
-    /// recorder, in a debug build) is reached only from the second click, «Install and restart».
+    /// T35: the kept update round-trips; changed bytes or a missing half read as nothing; clearing
+    /// removes only Cortex's own files.
     #[test]
-    fn windows_installs_only_from_the_second_click() {
-        let u = Updates::with_flow(true, "0.1.0", InstallFlow::OnExit, true);
-        // Before any download the second click has nothing to install.
-        assert!(u.install_and_restart().is_err());
-        // The Install click: verified bytes kept, nothing installed, nothing recorded.
-        let state = u.verified_update("0.1.1", b"verified".to_vec(), never_installs);
-        assert_eq!(state, UpdateState::ReadyToInstall);
-        u.set(state);
-        assert!(u.recorded().is_empty());
-        assert!(!u.installs_on_exit());
-        // No check while an update waits for «Install and restart».
-        assert!(u.busy());
-        // The second click: the recorder gets the verified bytes; a debug build does not quit.
-        assert_eq!(u.install_and_restart(), Ok(false));
-        let rec = u.recorded();
-        assert_eq!(rec.len(), 1);
-        assert_eq!((rec[0].version.as_str(), rec[0].bytes), ("0.1.1", 8));
-        assert!(
-            !u.installs_on_exit(),
-            "the recorder never asks for the installer"
-        );
-        assert_eq!(u.view().state, UpdateState::RestartToFinish);
-        assert!(u.may_restart().is_err(), "a recording build never restarts");
-        // Once only.
-        assert!(u.install_and_restart().is_err());
-        assert_eq!(u.recorded().len(), 1);
+    fn the_kept_update_round_trips_and_a_changed_one_is_not_read() {
+        let d = staged_dir("stage");
+        let dir = d.path().join("updates");
+        let manifest = json!({ "version": "0.2.0", "platforms": {} });
+        assert!(!stage_exists(&dir));
+        assert_eq!(stage_read(&dir), None);
+        stage_write(&dir, "0.2.0", &manifest, b"verified bytes").unwrap();
+        assert!(stage_exists(&dir));
+        let s = stage_read(&dir).expect("kept");
+        assert_eq!((s.version.as_str(), s.bytes.as_slice()), ("0.2.0", &b"verified bytes"[..]));
+        assert_eq!(s.manifest, manifest);
+        std::fs::write(dir.join("other.txt"), b"not ours").unwrap();
+        // Bytes changed on disk: not read (the plugin would refuse them anyway).
+        std::fs::write(dir.join(STAGE_BIN), b"verified bytez").unwrap();
+        assert_eq!(stage_read(&dir), None);
+        assert!(stage_exists(&dir));
+        stage_clear(&dir);
+        assert!(!stage_exists(&dir));
+        assert!(dir.join("other.txt").exists(), "only Cortex's files are deleted");
+        // A half-written update (no description) is not an update.
+        std::fs::write(dir.join(STAGE_BIN), b"x").unwrap();
+        assert_eq!(stage_read(&dir), None);
     }
 
-    /// T30c: in a build that installs, the second click asks for the installer at the end of the
-    /// quit path and says «installing»; the Install click never does.
+    /// T35: the stage folder is the app's cache folder, never inside the data folder (nor around it).
     #[test]
-    fn windows_second_click_quits_and_installs_at_exit() {
-        let u = Updates::with_flow(true, "0.1.0", InstallFlow::OnExit, false);
-        let state = u.verified_update("0.1.1", b"verified".to_vec(), never_installs);
-        u.set(state);
-        assert!(!u.installs_on_exit());
-        assert!(u.take_install_on_exit().is_none());
-        assert_eq!(u.install_and_restart(), Ok(true));
-        assert!(u.installs_on_exit());
-        assert_eq!(u.view().state, UpdateState::Installing);
-        assert!(u.recorded().is_empty());
-        assert!(u.install_and_restart().is_err(), "one quit only");
+    fn the_stage_folder_is_outside_the_data_folder() {
+        let data = Path::new("/home/x/data/Cortex");
+        if std::env::var_os(ENV_STAGE_DIR).is_none() {
+            assert_eq!(
+                stage_dir_for(Some("/home/x/cache/dev.mondora.cortex.tauri".into()), data),
+                Some(PathBuf::from("/home/x/cache/dev.mondora.cortex.tauri/updates"))
+            );
+            assert_eq!(stage_dir_for(Some(data.join("cache")), data), None);
+            assert_eq!(stage_dir_for(Some("/home/x".into()), Path::new("/home/x/updates/data")), None);
+            assert_eq!(stage_dir_for(None, data), None);
+        }
     }
 
-    /// T30c: macOS is unchanged: the Install click installs (or records) at once, and «Install and
-    /// restart» does not exist there.
+    /// T35: one flow on both systems. Ready → Later → Restart now; a debug build gives the kept update
+    /// to the recorder and deletes it; a build that installs asks for the quit path.
     #[test]
-    fn macos_installs_on_the_install_click_as_before() {
-        let rec = Updates::with_flow(true, "0.1.0", InstallFlow::InPlace, true);
-        let state = rec.verified_update("0.1.1", b"verified".to_vec(), never_installs);
-        assert_eq!(state, UpdateState::RestartToFinish);
-        assert_eq!(rec.recorded().len(), 1);
+    fn ready_later_and_restart_now() {
+        let d = staged_dir("flow");
+        let rec = Updates::with_recorder(true, "0.1.0", true);
+        rec.set_stage_dir(Some(d.path().join("updates")));
+        // Nothing downloaded: no Later, no Restart now.
+        assert!(rec.later().is_err());
+        assert!(rec.restart_now().is_err());
+        let state = rec.keep("0.2.0", &json!({ "version": "0.2.0" }), b"verified");
+        assert_eq!(state, UpdateState::Ready);
         rec.set(state);
-        assert!(rec.install_and_restart().is_err());
-        let real = Updates::with_flow(true, "0.1.0", InstallFlow::InPlace, false);
-        let mut installed = false;
-        let state = real.verified_update("0.1.1", b"verified".to_vec(), |b| {
-            installed = b == b"verified";
-            Ok(())
-        });
-        assert!(installed);
-        assert_eq!(state, UpdateState::RestartToFinish);
+        assert!(rec.busy(), "no check while an update waits");
+        assert!(rec.may_download().is_err(), "no second download");
+        assert_eq!(rec.later(), Ok(()));
+        assert_eq!(rec.view().state, UpdateState::Later);
+        assert!(rec.later().is_err(), "Later only from ready");
+        assert_eq!(rec.restart_now(), Ok(false));
+        assert_eq!(rec.view().state, UpdateState::Recorded);
+        let r = rec.recorded();
+        assert_eq!((r.len(), r[0].version.as_str(), r[0].bytes), (1, "0.2.0", 8));
+        assert!(!stage_exists(&d.path().join("updates")), "recorded and deleted");
+        assert!(!rec.restart_requested());
+
+        let real = Updates::with_recorder(true, "0.1.0", false);
+        real.set_stage_dir(Some(d.path().join("real")));
+        let state = real.keep("0.2.0", &json!({ "version": "0.2.0" }), b"verified");
+        real.set(state);
+        assert_eq!(real.restart_now(), Ok(true));
+        assert!(real.restart_requested());
+        assert_eq!(real.view().state, UpdateState::Installing);
         assert!(real.recorded().is_empty());
-        let refused = real.verified_update("0.1.1", vec![], |_| {
-            Err(tauri_plugin_updater::Error::MissingSignedVersion)
-        });
-        assert_eq!(
-            refused,
-            UpdateState::Refused {
-                message: REFUSED.into()
-            }
-        );
-        assert_eq!(
-            InstallFlow::current() == InstallFlow::OnExit,
-            crate::platform::ui::FRONTEND_PLATFORM == Some("windows"),
-            "Windows installs on exit, macOS in place"
-        );
+        assert!(stage_exists(&d.path().join("real")), "kept until the quit path installs it");
+        assert!(real.restart_now().is_err(), "one restart only");
+    }
+
+    /// T35: a kept update that vanished (or changed) is not restarted into: the state says so.
+    #[test]
+    fn restart_now_without_the_kept_update_fails_quietly() {
+        let d = staged_dir("gone");
+        let u = Updates::with_recorder(true, "0.1.0", false);
+        u.set_stage_dir(Some(d.path().to_path_buf()));
+        u.set(u.keep("0.2.0", &json!({}), b"bytes"));
+        std::fs::write(d.path().join(STAGE_BIN), b"bytez").unwrap();
+        assert!(u.restart_now().is_err());
+        assert!(matches!(u.view().state, UpdateState::Failed { .. }));
+        assert!(!stage_exists(d.path()));
+        assert!(!u.restart_requested());
+        // No folder at all: the download is not kept.
+        let none = Updates::with_recorder(true, "0.1.0", false);
+        assert!(matches!(none.keep("0.2.0", &json!({}), b"x"), UpdateState::Failed { .. }));
+    }
+
+    /// T35: Download only from «available» (or after a refusal or a failure), never while blocked
+    /// (translocated); Cancel without a download does nothing.
+    #[test]
+    fn download_and_cancel_rules() {
+        let u = Updates::with_recorder(true, "0.1.0", true);
+        assert!(u.may_download().is_err(), "nothing found");
+        u.set(UpdateState::Available);
+        assert_eq!(u.may_download(), Ok(()));
+        u.set(UpdateState::Refused { message: REFUSED.into() });
+        assert_eq!(u.may_download(), Ok(()));
+        u.set(UpdateState::Downloading { received: 1, total: None });
+        assert!(u.may_download().is_err());
+        assert!(!u.cancel(), "no download task to cancel");
+        let mut blocked = Updates::with_recorder(true, "0.1.0", true);
+        Arc::get_mut(&mut blocked).unwrap().blocked = Some(TRANSLOCATED.into());
+        blocked.set(UpdateState::Available);
+        assert_eq!(blocked.may_download(), Err(TRANSLOCATED.to_string()));
+        assert_eq!(blocked.view().blocked.as_deref(), Some(TRANSLOCATED));
+    }
+
+    /// T35: a bare executable (debug builds) is never blocked; the macOS cases are in `platform::update`.
+    #[test]
+    fn a_bare_executable_is_never_blocked() {
+        assert_eq!(blocked_reason(Path::new("/tmp/x/target/debug/cortex-tauri")), None);
+    }
+
+    /// T35: the view carries the build's identity and the opt-in only where it means something.
+    #[test]
+    fn the_view_names_the_build_and_the_opt_in() {
+        let u = Updates::new(true, "0.2.0");
+        let v = u.view();
+        assert_eq!((v.commit.as_str(), v.build_date.as_str()), (COMMIT, BUILD_DATE));
+        assert!(!COMMIT.is_empty() && BUILD_DATE.len() == 10, "{COMMIT} {BUILD_DATE}");
+        assert!(!v.unsigned_updates);
+        u.set_unsigned_updates(true);
+        assert!(u.view().unsigned_updates);
+        let inert = Updates::new(false, "0.2.0");
+        inert.set_unsigned_updates(true);
+        assert!(!inert.view().unsigned_updates, "an inert build never says it updates");
+        assert_eq!(inert.view().blocked, None);
     }
 
     /// T30c §3.3: the NSIS uninstaller's «delete the application data» removes the identifier's
@@ -885,6 +1151,6 @@ mod tests {
         assert!(c.window_shown(at(0, 0)));
         assert!(!c.window_shown(at(0, 1)), "one timer only");
         assert_eq!(c.view().state, UpdateState::Idle);
-        assert!(c.may_restart().is_err());
+        assert!(c.restart_now().is_err());
     }
 }

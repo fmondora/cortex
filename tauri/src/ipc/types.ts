@@ -351,15 +351,25 @@ export type UpdateState =
   | { kind: 'downloading'; received: number; total: number | null }
   | { kind: 'refused'; message: string }
   | { kind: 'failed'; message: string }
-  | { kind: 'restartToFinish' }
-  /** T30c (Windows): downloaded and verified; «Install and restart» installs it. */
-  | { kind: 'readyToInstall' }
-  /** T30c (Windows): Cortex is quitting so the installer can run. */
+  /** T35: downloaded, verified and kept on disk: «Restart now» / «Later». */
+  | { kind: 'ready' }
+  /** T35: «Later»: it installs at the next quit or launch. */
+  | { kind: 'later' }
+  /** T35: «Restart now»: Cortex is quitting to install it. */
   | { kind: 'installing' }
+  /** T35, development builds: Restart now gave the update to the recorder; nothing installed. */
+  | { kind: 'recorded' }
 export type UpdateInfo = { version: string; notes: string | null }
 export type UpdateView = {
   configured: boolean
   currentVersion: string
+  /** T35: the short commit hash and the UTC build date of this build. */
+  commit: string
+  buildDate: string
+  /** T35: an ad-hoc macOS build with the opt-in («Updates from GitHub (not Apple-signed)»). */
+  unsignedUpdates: boolean
+  /** T35: why Download is not possible here (a translocated app). */
+  blocked: string | null
   state: UpdateState
   /** The update found, while there is one to install. */
   update: UpdateInfo | null
@@ -367,7 +377,17 @@ export type UpdateView = {
   recordsOnly: boolean
 }
 /** T25a smoke (debug only). */
-export type UpdatesSmoke = { phase: 'start' | 'waited' | 'end'; found: string | null; tamperedRefused: boolean; secondRefused?: boolean; error: string | null }
+export type UpdatesSmoke = {
+  phase: 'start' | 'waited' | 'end'
+  found: string | null
+  tamperedRefused: boolean
+  secondRefused?: boolean
+  /** T35 (`cancel`): Cancel brought «Update available» back. */
+  cancelled?: boolean
+  /** T35: the state after the last click. */
+  lastState?: string
+  error: string | null
+}
 
 /** T24a smoke (debug only): what the UI saw while driving the terminal-mode smoke. */
 export type TerminalModeSmoke = {

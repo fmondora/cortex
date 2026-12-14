@@ -40,7 +40,10 @@ unsigned build» (`release-preflight.sh`, review fix S3). Windows is unchanged: 
    `COPYFILE_DISABLE=1`; Cortex is not sandboxed and has no `LSFileQuarantineEnabled`. So no `com.apple.quarantine`
    is written. Belt and braces: after every install Cortex removes `com.apple.quarantine` from the installed bundle
    (`platform`), tested on a `/tmp` fixture. A Cortex started from a translocated path (run from Downloads without
-   moving it) cannot be replaced: About says so and offers no Download.
+   moving it) cannot be replaced: About says so and offers no Download. Same for a bundle in a folder the user
+   cannot write (e.g. `/Applications` owned by another admin): the plugin would ask for an administrator through
+   `run_on_main_thread`, but Cortex installs on the main thread (end of the quit path, or at launch), so that
+   prompt could never run. The install path checks again and deletes the kept update instead of hanging.
 6. **About (I34).** An in-app About view replaces the native panel on both systems (custom menu item: app submenu
    on macOS, Help on Windows). It shows `0.2.0 · <commit> · <build date>`, the update state, the available version
    with its notes, **Download** (progress, **Cancel**), then **Restart now** / **Later**. The rail dot opens About.

@@ -8,10 +8,19 @@ The Cortex app rebuilt in Tauri 2 (React in the WebView, Rust for files and proc
 files stay `project` (`projects.json`, `enabledProjects`, `projectID`, `cortex_list_projects`): see
 «Names kept for compatibility». Older sections of this README may still say «project» for the same thing.
 
-**Status: round T32a**: files pasted in chats (`../docs/impl/T32-chat-attachments-paste.md`), below. Before it,
-round T34: review fixes (`../docs/impl/T34-review-fixes-report.md`). The release pipeline uploads and
+**Status: round T32b**: review fixes of T32a's paste of files (`../docs/impl/T32b-report.md`), below. Before it,
+round T32a: files pasted in chats (`../docs/impl/T32-chat-attachments-paste.md`); round T34: review fixes (`../docs/impl/T34-review-fixes-report.md`). The release pipeline uploads and
 publishes exact file lists. A Full turn runs in Claude Code's sandbox, and cannot change who may use Full: what it
 writes into Cortex's own files is put back. Details in «Chat mode Full (T33)» → «Sandbox and Cortex's own files».
+
+Round T32b: **T32a review fixes** (`../docs/impl/T32b-report.md`). A file URL on the pasteboard that Rust cannot
+read, resolve or parse (a deleted file, an unmounted volume, `file://host/…`) is refused by name («The file is no
+longer available.») instead of letting the page paste a Finder copy's icon image; when the system refuses every
+file URL item, the composer says «Cortex may not read the clipboard». The page sends the file names its paste event
+shows and Rust attaches only pasteboard files with one of those names («Not in the paste.»). The pasteboard is read
+on the main thread; a paste of image bytes without `Files` (a screenshot) skips it. Files cut past 10 are named; the
+same file reached by two paths is copied once; `attachments/./x` and a non-chat folder are no attachment folder;
+the smoke's private pasteboard name must start with `cortex-smoke-`.
 
 Round T32a: **paste files in chats, several at once, per engine** (`../docs/impl/T32-chat-attachments-paste.md`,
 improvement I32). ⌘V of files copied in the Finder now attaches them, one chip each, exactly like a drop: the page
@@ -3163,7 +3172,8 @@ Claude Code is on without them).
 **Paste of files (T32a).** ⌘V in the composer of an area or bot chat is decided at once from the clipboard's types:
 
 - **text only** (no `Files`, no `image/*`): the default paste, unchanged; nothing is asked of Rust;
-- **files or an image**: `preventDefault`, then `paste_attachments(projectId, chatId, pending)`: Rust reads the
+- **image bytes without `Files`** (T32b): a screenshot; the T22f bytes path at once, no native read;
+- **files or an image**: `preventDefault`, then `paste_attachments(projectId, chatId, pending, names)`: Rust reads the
   pasteboard itself (`src/chat/pasteboard.rs`, trait `Pasteboard`; macOS: `NSPasteboard` through `objc2-app-kit`
   in `src/platform/pasteboard.rs`; elsewhere an empty list) — the `public.file-url` of each item, a Finder file
   reference (`file:///.file/id=…`) resolved to its path; `file:` URLs only (host empty or `localhost`), percent-
@@ -3172,7 +3182,13 @@ Claude Code is on without them).
   byte, symlinks and folders refused with the reason, ≤ 20 MB, sanitised names, collisions suffixed) and come back as
   the T22f `AttachOutcome`. `pending` = the chips already waiting: past 10 with them, the rest is refused **by name**
   («z.png: At most 10 files in a message.»). The chat's own checks (Ask, Cortex chat, engine, read-only) run before
-  the pasteboard is read.
+  the pasteboard is read. T32b: the read runs on the main thread and reads the data of the items whose **types**
+  include `public.file-url` only; such an item that cannot be read, resolved or parsed is refused by name («The file
+  is no longer available.»), never dropped; every one refused by the system (System Settings «always deny», or no
+  data behind the type) → «Cortex may not read the clipboard.». `names` = the file names the paste event shows (its
+  files, the text lines, the last segment of its `file:` URLs, in both Unicode forms): a pasteboard file whose name
+  is not among them is refused («Not in the paste.»), so a pasteboard changed between ⌘V and the read adds nothing.
+  The same file reached by two paths is copied once (its identity, also for a drop).
 - **File URLs win**: a Finder copy also carries the file's icon as an image and the names as text; when Rust finds
   ≥ 1 file URL only the files are attached (no icon chip, no text inserted). With **no** file URL the page takes
   today's path: each `image/*` file as bytes (`attach_pasted`, `pasted-<yyyyMMdd-HHmmss>.<ext>`); neither: «Drag the
@@ -3186,7 +3202,8 @@ prompt instead). Codex is not enabled (its `fileRead` is not probed); Grok is no
 no `--add-dir` was read in its help, so its folders would only be named in `--rules`).
 
 **Francesco's clipboard is never touched by tests.** Rust tests use `FakePasteboard`; the smoke uses a private named
-pasteboard (`CORTEX_PASTEBOARD_NAME`, honoured only in debug builds, never the general pasteboard's own name),
+pasteboard (`CORTEX_PASTEBOARD_NAME`, honoured only in debug builds and only for a name starting with
+`cortex-smoke-`, T32b),
 written and then released by the app, and checks that the general pasteboard's `changeCount` is the same before
 and after (from inside the app and from the script, `osascript` reading the count only).
 
@@ -4822,7 +4839,7 @@ the replay/downgrade case `requireSignedVersion` exists for); both clicks are re
 
 `CORTEX_SMOKE=chat-paste-files` (T32a, debug only; `scripts/smoke-t32a.sh`): `CORTEX_DATA_DIR=/tmp/cortex-tauri-t32a`,
 fake HOME and Trash, the fake Claude's `attachments` scenario, a png and a PDF made in `/tmp` (a space and
-parentheses in their names), and `CORTEX_PASTEBOARD_NAME=dev.mondora.cortex.smoke-t32a`. Rust puts the two files on
+parentheses in their names), and `CORTEX_PASTEBOARD_NAME=cortex-smoke-t32a`. Rust puts the two files on
 that private pasteboard as file URLs; the WebView (`src/chat/smokePaste.ts`) fires a paste event shaped like a
 Finder copy (`Files`, the icon image, the names as text) on the composer of a new area chat and then of a new
 Claude Code bot's chat: two chips each (no icon chip, no text), Send, «Read 2 of 2 attached files.». Rust checks the

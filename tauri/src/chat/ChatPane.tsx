@@ -296,7 +296,7 @@ export function ChatPane({ project }: { project: Project }) {
           if (!api) return
           void api.pickAttachments().then((paths) => useChats.getState().attachPaths(pid, chatId, paths))
         },
-        onPasteFiles: () => useChats.getState().attachClipboard(pid, chatId),
+        onPasteFiles: (names) => useChats.getState().attachClipboard(pid, chatId, names),
         onPasteImage: (blob) => void useChats.getState().attachPasted(pid, chatId, blob),
         onPasteRefused: (m) => useChats.getState().setAttachError(chatId, m),
         onRemove: (path) => useChats.getState().removePending(pid, chatId, path),

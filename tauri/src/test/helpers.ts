@@ -668,7 +668,7 @@ export function fakeBackend(boot: BootInfo = makeBoot(), chats: Conversation[] =
       }
       return out
     }),
-    pasteAttachments: vi.fn(async (_p: string, chatId: string, pending: number): Promise<AttachOutcome> => {
+    pasteAttachments: vi.fn(async (_p: string, chatId: string, pending: number, _names: string[]): Promise<AttachOutcome> => {
       if (!boot.dataDir.writable) throw { kind: 'readOnly', message: 'Read-only: the data folder is not writable.' }
       const out: AttachOutcome = { added: [], refused: [] }
       for (const p of attach.pasteboard) {

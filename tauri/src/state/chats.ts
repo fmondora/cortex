@@ -87,10 +87,11 @@ export type ChatsState = {
   attachPasted(projectId: string, chatId: string, blob: Blob): Promise<void>
   /** T32a: ⌘V: Rust reads the files on the pasteboard and copies them (one chip each; past 10 with the chips
    *  already pending, the rest refused by name). `false`: no file on the pasteboard (the caller pastes the image
-   *  bytes, as before). */
-  attachClipboard(projectId: string, chatId: string): Promise<boolean>
+   *  bytes, as before). T32b: `names`, the file names the paste event shows (Rust takes only those). */
+  attachClipboard(projectId: string, chatId: string, names: string[]): Promise<boolean>
   removePending(projectId: string, chatId: string, path: string): void
-  addPending(projectId: string, chatId: string, added: Attachment[]): boolean
+  /** The copies cut past the limit (discarded), to be named in the message. */
+  addPending(projectId: string, chatId: string, added: Attachment[]): Attachment[]
   setAttachError(chatId: string, message: string | null): void
 }
 
@@ -240,6 +241,8 @@ function schedule(flush: () => void) {
 }
 
 const errMessage = (e: unknown) => (e as CortexError)?.message ?? String(e)
+/** T32b (L2): a file past the 10-file limit, by name. */
+const tooMany = (name: string) => `${name}: ${PHRASES.tooManyFiles}`
 
 export const useChats = create<ChatsState>()((set, get) => {
   const finishedCallbacks = new Map<string, () => void>()
@@ -530,8 +533,9 @@ export const useChats = create<ChatsState>()((set, get) => {
     },
 
     /** New copies join the chips, never past the limit: two attaches at once could each see room for
-     *  the same slots, so the overflow is cut here and its copies discarded. `false` if it was cut. */
-    addPending(projectId: string, chatId: string, added: Attachment[]): boolean {
+     *  the same slots, so the overflow is cut here and its copies discarded. Returns the cut ones (T32b: each
+     *  is named in the message). */
+    addPending(projectId: string, chatId: string, added: Attachment[]): Attachment[] {
       let over: Attachment[] = []
       set((s) => {
         const all = [...(s.pending[chatId] ?? []), ...added]
@@ -539,7 +543,7 @@ export const useChats = create<ChatsState>()((set, get) => {
         return { pending: { ...s.pending, [chatId]: all.slice(0, MAX_ATTACHMENTS) } }
       })
       for (const a of over) void get().api?.discardAttachment(projectId, chatId, a.path).catch(() => undefined)
-      return over.length === 0
+      return over
     },
 
     async attachPaths(projectId, chatId, paths) {
@@ -548,11 +552,11 @@ export const useChats = create<ChatsState>()((set, get) => {
       const have = get().pending[chatId] ?? []
       const room = MAX_ATTACHMENTS - have.length
       const take = paths.slice(0, Math.max(0, room))
-      const problems: string[] = paths.length > take.length ? [PHRASES.tooManyFiles] : []
+      const problems: string[] = paths.slice(take.length).map((p) => tooMany(p.split(/[\\/]/).pop() || p))
       if (take.length) {
         try {
           const out = await api.attachFiles(projectId, chatId, take)
-          if (!get().addPending(projectId, chatId, out.added) && !problems.length) problems.push(PHRASES.tooManyFiles)
+          problems.push(...get().addPending(projectId, chatId, out.added).map((a) => tooMany(a.name)))
           for (const r of out.refused) problems.unshift(`${r.name}: ${r.reason}`)
         } catch (e) {
           problems.unshift(errMessage(e))
@@ -569,22 +573,23 @@ export const useChats = create<ChatsState>()((set, get) => {
       if (blob.size > MAX_ATTACHMENT_BYTES) return fail(PHRASES.tooLarge)
       try {
         const a = await api.attachPasted(projectId, chatId, await toBase64(blob))
-        if (!get().addPending(projectId, chatId, [a])) return fail(PHRASES.tooManyFiles)
+        const cut = get().addPending(projectId, chatId, [a])
+        if (cut.length) return fail(cut.map((c) => tooMany(c.name)).join(' '))
         set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: null } }))
       } catch (e) {
         fail(errMessage(e))
       }
     },
 
-    async attachClipboard(projectId, chatId) {
+    async attachClipboard(projectId, chatId, names) {
       const api = get().api
       if (!api) return false
       const pending = (get().pending[chatId] ?? []).length
       try {
-        const out = await api.pasteAttachments(projectId, chatId, pending)
+        const out = await api.pasteAttachments(projectId, chatId, pending, names)
         if (out.added.length === 0 && out.refused.length === 0) return false
         const problems = out.refused.map((r) => `${r.name}: ${r.reason}`)
-        if (!get().addPending(projectId, chatId, out.added) && !problems.length) problems.push(PHRASES.tooManyFiles)
+        problems.push(...get().addPending(projectId, chatId, out.added).map((a) => tooMany(a.name)))
         set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: problems.length ? problems.join(' ') : null } }))
       } catch (e) {
         set((s) => ({ attachErrors: { ...s.attachErrors, [chatId]: errMessage(e) } }))

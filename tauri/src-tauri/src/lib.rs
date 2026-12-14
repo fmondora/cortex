@@ -762,17 +762,47 @@ async fn attach_files(
 /// T32a: ⌘V in a chat's composer. The page says only that a paste happened (and how many chips
 /// already wait for Send); Rust reads the files on the pasteboard itself and copies them like a drop.
 /// Both lists empty: no file on the pasteboard (the page then pastes the image bytes as before).
+/// T32b: `names` = the file names the paste event showed (never a path): a pasteboard file not
+/// named there is refused; the pasteboard is read on the main thread.
 #[tauri::command]
 async fn paste_attachments(
     project_id: String,
     chat_id: String,
     pending: Option<u32>,
+    names: Option<Vec<String>>,
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> CortexResult<chat::attachments::AttachOutcome> {
     let (chats, p) = state.chat_target(&project_id)?;
-    let board = Arc::clone(&state.pasteboard);
+    let board = MainThreadPasteboard {
+        app,
+        inner: Arc::clone(&state.pasteboard),
+    };
     let pending = pending.unwrap_or(0) as usize;
-    blocking(move || chats.paste_files(&p, &chat_id, &*board, pending)).await
+    let names = names.unwrap_or_default();
+    blocking(move || chats.paste_files(&p, &chat_id, &board, &names, pending)).await
+}
+
+/// T32b (L5): a pasteboard read on the main thread (AppKit does not document `NSPasteboard` as
+/// thread safe); the caller, a blocking worker, waits for it.
+struct MainThreadPasteboard {
+    app: AppHandle,
+    inner: Arc<dyn chat::pasteboard::Pasteboard>,
+}
+
+impl chat::pasteboard::Pasteboard for MainThreadPasteboard {
+    fn read(&self) -> CortexResult<chat::pasteboard::PasteRead> {
+        let unread = || CortexError::NotAvailable("The clipboard could not be read.".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let inner = Arc::clone(&self.inner);
+        self.app
+            .run_on_main_thread(move || {
+                let _ = tx.send(inner.read());
+            })
+            .map_err(|_| unread())?;
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|_| unread())?
+    }
 }
 
 /// A pasted image (bytes, base64): saved as `pasted-<yyyyMMdd-HHmmss>.png` in the chat's folder.

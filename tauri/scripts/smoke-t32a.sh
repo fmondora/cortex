@@ -29,7 +29,7 @@ T=/tmp/cortex-tauri-t32a-trash
 LOG=/tmp/cortex-tauri-t32a-claude.log
 ALOG=/tmp/cortex-tauri-t32a-attach.log
 ERR=/tmp/cortex-tauri-t32a.stderr
-BOARD=dev.mondora.cortex.smoke-t32a
+BOARD=cortex-smoke-t32a  # T32b: a private pasteboard's name must start with cortex-smoke-
 rm -rf $D $H $A $X $T $LOG $LOG.lock $ALOG $ALOG.prompt && mkdir -p $D $H $A $X $T
 print -r -- "# Paste test area" > $A/README.md
 

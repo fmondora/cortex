@@ -2132,6 +2132,7 @@ confirmation proposes the new Session first. In «Running» the line «Live agen
   starts again in the same tab with `--resume <session>` (`--session-id` if never used) and the new mode; a bound
   chat changes mode with it. Unknown keys on a terminal record are now kept when the file is written back.
   The Shell and the other agents' terminals, and chat, bot, Ask and Cortex turns, keep byte-identical argv.
+  T36 changes one thing: a terminal the user opens starts in Full, with no `--permission-mode` (below).
 - **Review fixes to T24a.** (1) *Edit in the main folder needs a confirmation, as in a chat.* A writing mode in
   the area's main folder (or a worktree that is gone, which sends the terminal back there) starts as **Read**
   unless it was confirmed on the tab: a Settings › Chat default Edit, the terminal's own Edit, a chat's worktree
@@ -4497,8 +4498,9 @@ Read, Plan and Edit; the line is appended after it. Bot, Ask and Cortex turns ar
 own system prompt).
 
 **Terminal.** A Claude terminal bound to a Full chat starts with no `--permission-mode` and no tool flags (an
-explicit per-chat user choice, I25). The terminal bar's own menu does not offer Full; an unbound terminal record
-saying Full starts in Read. After a Revoke the chat is already Read (with its line) and its running terminal
+explicit per-chat user choice, I25). T36 supersedes the next two statements: the terminal bar's menu of a plain
+terminal offers Full, and a terminal the user opens starts in Full (see «Terminal brains» below); an unbound
+record saying Full starts in Read only where the area's confirmation is missing. After a Revoke the chat is already Read (with its line) and its running terminal
 is stopped (`ChatTerminals::revoke_full_mode`), so it starts again in Read.
 
 **Compatibility.** On disk the chat's `mode` is `"full"`. Swift reads an unknown mode as `.readOnly`
@@ -4510,6 +4512,48 @@ confirmation, footer and list label, Settings, Revoke). T33b: `t33b_bot_full.rs`
 
 **To try by hand (Francesco, his window).** A Full chat on a real repo: run a project CLI and `gws auth status`;
 then Revoke in the area's sidebar and check that the chat says «Mode Full → Read: …» at once.
+
+## Terminal brains, Full by default, profiles (T36)
+
+Spec: `docs/impl/T36-terminal-brain-profiles.md`.
+
+- **One picker** (`src/terminal/BrainPicker.tsx`) in «+ New terminal», in the empty Terminal pane (every brain,
+  not only Shell and Claude Code) and in the terminal bar. Each brain has a two-letter monogram (no vendor logos),
+  its name and its state: Ready, Needs sign-in, Not installed, Disabled by probe (a status of the bundled
+  `engines-probe.json` outside the working ones). A state other than Ready shows its reason and its fix inline
+  (the sign-in command, the install path or override variable, why the probe refused it) and «Detect again».
+  Needs sign-in still opens: the program signs in itself. The selected brain shows its profile and its model,
+  from Rust's lists (`terminal_brains`).
+- **Full by default.** A Claude Code terminal the user opens (`open_terminal` → `TerminalStore::open_user`) with no
+  remembered choice starts in Full: no `--permission-mode` and no tool flags, like `claude` in Terminal.app.
+  Cortex keeps its session flag and its own `--settings` file (hooks, theme). In the area's main folder Full asks
+  the area's confirmation once (T33's `chat-full-mode.json`, the same as a chat's menu; Revoke in the sidebar
+  asks again and stops the running Full terminals there). A worktree never asks. Without the confirmation a
+  restart runs in Read, with one line. Bots never get this default: `TerminalStore::open` (bots, the old paths)
+  keeps Settings › Chat's default, which is never Full. I25 holds: no path yields `auto` or `bypassPermissions`.
+  At its first prompt a Full terminal becomes a Full chat (T10a), so it stays Full after a restart.
+- **Profiles.** Claude Code: Read, Plan, Edit, Full and the user's own: each `settings.<name>.json` in the Claude
+  config folder (`$CLAUDE_CONFIG_DIR`, else `~/.claude`; `settings.json` and `settings.local.json` are not
+  profiles). Only the names are listed; the file is passed as `--settings <file>`, alone, because `--settings`
+  takes one value: Cortex's hooks and theme file stay out, so that terminal never becomes a chat (one line says
+  so). A profile of the user's is Full-class (the file decides), with the same area confirmation. Codex: its
+  defaults or a `[profiles.<name>]` of `$CODEX_HOME/config.toml` (else `~/.codex`), passed as `--profile <name>`;
+  only the table names are read. The other agents: their defaults. A profile gone since → Claude Code in Read,
+  Codex with its defaults, with one line. Models: Claude Code's default or `fable` / `opus` / `sonnet`
+  (`--model`); the others their own. The picker sends Default as `""` (an explicit choice); no value means the
+  area's remembered one. Once a terminal becomes a chat its restarts take the chat's model, and the bar stops
+  showing the terminal's.
+- **Remembered per area**: `<data>/terminal-defaults.json`, `{ "version": 1, "areas": { "<AREA-UUID>": {
+  "program", "profile", "model" } } }`, written at every open or switch; the picker starts from it.
+- **Switching** brain, profile or model in the bar (`switch_terminal`) restarts the terminal in its tab, with a
+  line: «Switched to Claude Code · Plan · opus: a new conversation.» (or «the conversation resumes» when Claude
+  Code returns to a used conversation). A terminal that continues a chat changes the chat's mode with a built-in
+  mode; another brain, a profile of the user's or a model makes it leave the chat (the chat keeps its
+  conversation, the terminal starts its own), with one line.
+- **Not in this round**: the area chats keep their agent picker (its job is the headless engine check, not a
+  clean swap); Bots and Sessions keep theirs.
+- **Tests**: `src-tauri/tests/t36_terminal_brains.rs` (argv with a fixture HOME and fake agents),
+  `terminal::brains` unit tests, `src/test/t36.test.tsx`.
 
 ## Chat
 

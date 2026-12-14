@@ -243,7 +243,8 @@ pub struct BuildInput<'a> {
     pub search_path: Option<&'a str>,
     pub claude: ClaudeLaunch,
     /// T10a: extra arguments for Claude after the session's (`--permission-mode`, `--model`,
-    /// `--settings`). They go through the dangerous-arguments check like the others.
+    /// `--settings`). They go through the dangerous-arguments check like the others. T36: Codex's
+    /// `--profile <name>` too (the only extra argument Codex gets).
     pub claude_extra: Vec<String>,
     pub claude_renderer: ClaudeRenderer,
     pub base_environment: &'a BTreeMap<String, String>,
@@ -301,7 +302,7 @@ pub fn build(i: BuildInput<'_>) -> Result<TerminalCommand, BuildError> {
         _ => return Err(BuildError::MissingExecutable(name)),
     };
     let mut args = interactive_arguments(i.program, i.provider, &i.claude);
-    if i.program == TerminalProgram::Claude {
+    if matches!(i.program, TerminalProgram::Claude | TerminalProgram::Codex) {
         args.extend(i.claude_extra.iter().cloned());
     }
     let dangerous = dangerous_arguments(&args);

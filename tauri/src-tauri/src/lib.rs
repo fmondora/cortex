@@ -1057,19 +1057,70 @@ async fn open_terminal(
     cols: u16,
     rows: u16,
     force: Option<bool>,
+    profile: Option<String>,
+    model: Option<String>,
+    confirm: Option<bool>,
     on_data: Channel<InvokeResponseBody>,
     state: State<'_, AppState>,
 ) -> CortexResult<TerminalInfo> {
     let p = state.project(&project_id)?;
     let store = Arc::clone(&state.terminals);
+    // T36: the user's terminal: the profile and model picked (or the area's, or the brain's default:
+    // Full for Claude Code, with the area's confirmation in the main folder).
     blocking(move || {
-        store.open(
+        store.open_user(
             &p,
             program,
             workspace.unwrap_or_default(),
+            profile.as_deref(),
+            model.as_deref(),
+            confirm.unwrap_or(false),
             cols,
             rows,
             force.unwrap_or(false),
+            bytes_sink(on_data),
+        )
+    })
+    .await
+}
+
+/// T36: the brains of the picker (state, profiles, models) and the area's remembered default.
+#[tauri::command]
+fn terminal_brains(
+    project_id: String,
+    state: State<'_, AppState>,
+) -> CortexResult<terminal::brains::TerminalBrains> {
+    let p = state.project(&project_id)?;
+    Ok(state.terminals.brains(&p.id))
+}
+
+/// T36: the header's switch: another brain, profile or model, restarting the terminal in its tab.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn switch_terminal(
+    project_id: String,
+    id: String,
+    program: TerminalProgram,
+    profile: Option<String>,
+    model: Option<String>,
+    confirm: Option<bool>,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+    state: State<'_, AppState>,
+) -> CortexResult<TerminalInfo> {
+    let p = state.project(&project_id)?;
+    let ct = Arc::clone(&state.chat_terminals);
+    blocking(move || {
+        ct.switch_terminal(
+            &p,
+            &id,
+            program,
+            profile.as_deref(),
+            model.as_deref(),
+            confirm.unwrap_or(false),
+            cols,
+            rows,
             bytes_sink(on_data),
         )
     })
@@ -6084,6 +6135,8 @@ pub fn run() {
             detect_agents,
             list_terminals,
             open_terminal,
+            terminal_brains,
+            switch_terminal,
             reopen_terminal,
             write_terminal,
             resize_terminal,

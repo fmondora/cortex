@@ -838,7 +838,7 @@ fn a_chats_bash_grant_reaches_its_terminal_from_the_same_source() {
 }
 
 /// T33: a terminal bound to a Full chat starts like a plain terminal `claude` (no mode, no tool
-/// flags); once the area's confirmation is revoked it starts in Read. Full is never a terminal's own.
+/// flags); once the area's confirmation is revoked it starts in Read.
 #[test]
 fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
     let t = env(AgentsJson::DefaultMode("plan"));
@@ -865,7 +865,8 @@ fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
         Some(ChatMode::Full)
     );
     t.ct.return_to_chat(&chat).unwrap();
-    // The terminal's own menu cannot pick Full without a bound chat.
+    // T36 (supersedes T33's «never a terminal's own»): a plain terminal's menu picks Full too, with the area's
+    // confirmation in the main folder (here already given: the Full chat had it).
     let (plain, _s) = t.open_claude();
     assert!(t
         .ct
@@ -873,12 +874,12 @@ fn a_full_chats_terminal_forces_nothing_until_the_area_is_revoked() {
             &t.project(),
             &plain,
             ChatMode::Full,
-            true,
+            false,
             80,
             24,
             Screen::default().sink()
         )
-        .is_err());
+        .is_ok());
     t.terminals.close(&plain).unwrap();
     // Revoked while its terminal runs in Full: the chat turns Read at once (with its line), the
     // running Claude is stopped, and the terminal's next start is in Read.

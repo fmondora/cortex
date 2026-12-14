@@ -1,6 +1,7 @@
 //! Terminals (T2): login shell and agents in a PTY, next to the chat. Swift formats.
 
 pub mod activity;
+pub mod brains;
 pub mod command;
 pub mod model;
 pub mod shell_integration;

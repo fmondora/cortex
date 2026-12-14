@@ -11,6 +11,10 @@ pub const TERMINAL_SETTINGS_FILE: &str = "terminal-settings.json";
 /// T29a: how many earlier Claude session ids a terminal record keeps (`claudeSessionHistory`).
 pub const SESSION_HISTORY_MAX: usize = 5;
 const SESSION_HISTORY_KEY: &str = "claudeSessionHistory";
+/// T36: a terminal's user profile (a Claude settings file or a Codex profile, by name) and its model; new optional
+/// keys in the record's `extra`, so its shape does not change (Swift ignores them).
+const PROFILE_KEY: &str = "brainProfile";
+const MODEL_KEY: &str = "brainModel";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -206,6 +210,46 @@ impl TerminalRecord {
             None => ClaudeLaunch::ContinueLatest,
             Some(id) if self.claude_session_used => ClaudeLaunch::Resume(id.clone()),
             Some(id) => ClaudeLaunch::New(id.clone()),
+        }
+    }
+
+    /// T36: the user profile's name (`None`: a built-in profile). Lenient: only a valid name counts.
+    pub fn user_profile(&self) -> Option<String> {
+        self.extra
+            .get(PROFILE_KEY)
+            .and_then(Value::as_str)
+            .filter(|n| super::brains::valid_name(n))
+            .map(String::from)
+    }
+
+    pub fn set_user_profile(&mut self, name: Option<&str>) {
+        match name {
+            Some(n) => {
+                self.extra.insert(PROFILE_KEY.into(), Value::from(n));
+            }
+            None => {
+                self.extra.remove(PROFILE_KEY);
+            }
+        }
+    }
+
+    /// T36: the model chosen for this terminal (`None`: the CLI's default). Lenient: only a listed one counts.
+    pub fn model(&self) -> Option<String> {
+        self.extra
+            .get(MODEL_KEY)
+            .and_then(Value::as_str)
+            .filter(|m| super::brains::models(self.program).iter().any(|x| x == m))
+            .map(String::from)
+    }
+
+    pub fn set_model(&mut self, model: Option<&str>) {
+        match model {
+            Some(m) => {
+                self.extra.insert(MODEL_KEY.into(), Value::from(m));
+            }
+            None => {
+                self.extra.remove(MODEL_KEY);
+            }
         }
     }
 

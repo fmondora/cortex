@@ -375,6 +375,27 @@ export const startInModeHint = 'Picking a mode starts Claude in it.'
 /** Review fix (T24a S1): Rust's words when Edit in the main folder has no confirmation (`conflict`). */
 export const MAIN_FOLDER_WRITE_CONFLICT = 'Writing in the main area folder needs a confirmation.'
 
+/** T36: Rust's words when Full (or a Claude profile of yours) in the main folder has no area confirmation yet. */
+export const FULL_MAIN_FOLDER_CONFLICT = 'Full in the main area folder needs a confirmation, once for this area.'
+
+/** T36: the terminals' brain picker. */
+export const BRAIN = {
+  brain: 'Brain',
+  profile: 'Profile',
+  model: 'Model',
+  defaultModel: 'Default',
+  yours: 'yours',
+  open: 'Open',
+  switch: 'Restart with it',
+  detectAgain: 'Detect again',
+  loading: 'Looking for the brains…',
+  state: { ready: 'Ready', needsSignIn: 'Needs sign-in', notInstalled: 'Not installed', disabled: 'Disabled by probe' },
+  fix: { signIn: 'How to sign in', install: 'How to install', why: 'Why' },
+  /** The header's brain button when the terminal continues a chat. */
+  leavesChat: 'Another brain, a profile of yours or a model makes this terminal leave its chat (the chat keeps its conversation).',
+  restartNotice: 'The terminal restarts: a turn in progress is interrupted.',
+} as const
+
 /** T12: fixed phrases and sentence fragments (not navigation, so not in sentence case). */
 export const P = {
   // T22c: area icons (prose)

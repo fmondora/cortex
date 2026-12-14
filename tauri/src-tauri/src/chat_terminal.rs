@@ -144,6 +144,8 @@ impl ChatTerminals {
                     claude_session_used: started,
                     // Your click; the title already is the chat's (no «from chat» repetition).
                     started_by: None,
+                    // T36: the chat's mode decides (`chat_mode`), never a terminal choice.
+                    ..OpenSpec::default()
                 },
             ),
         }
@@ -184,6 +186,16 @@ impl ChatTerminals {
                     terminals.interrupt(&tid);
                 }
             }
+            // T36: a plain Full terminal (or a user profile) in the main folder stops too; it restarts in Read.
+            for r in terminals.records(project_id) {
+                if r.program == TerminalProgram::Claude
+                    && r.chat_id.is_none()
+                    && r.permission_mode == Some(ChatMode::Full)
+                    && terminals.starts_in_main_folder(&r)
+                {
+                    terminals.interrupt(&r.id);
+                }
+            }
         }
         Ok(lowered)
     }
@@ -216,16 +228,24 @@ impl ChatTerminals {
                 "Only a Claude Code terminal has a permission mode.".into(),
             ));
         }
-        // T33: Full is a chat's mode (its menu, its area confirmation): a terminal takes it only
-        // through its bound chat's `set_mode`.
+        // T33: a bound terminal takes Full through its chat's `set_mode` (the chat's area confirmation).
+        // T36 (supersedes T33's «only through a chat»): a plain terminal takes it too, with the same area
+        // confirmation in the main folder (`confirm_main_folder_write` records it, once per area).
         let bound = record
             .chat_id
             .as_ref()
             .is_some_and(|cid| self.chats.open(&project.id, cid).is_ok());
-        if mode == ChatMode::Full && !bound {
-            return Err(CortexError::NotAvailable(
-                "Full is a chat mode: choose it in the chat's mode menu.".into(),
-            ));
+        if mode == ChatMode::Full
+            && !bound
+            && terminals.starts_in_main_folder(&record)
+            && !crate::chat::full_mode::confirmed(terminals.data_dir(), &project.id)
+        {
+            if !confirm_main_folder_write {
+                return Err(CortexError::Conflict(
+                    crate::chat::store::FULL_MAIN_FOLDER_CONFIRM.into(),
+                ));
+            }
+            crate::chat::full_mode::confirm(terminals.data_dir(), &project.id)?;
         }
         if mode.writes()
             && mode != ChatMode::Full
@@ -242,6 +262,69 @@ impl ChatTerminals {
         }
         terminals.set_permission_mode(terminal_id, mode, confirm_main_folder_write)?;
         terminals.reopen(project, terminal_id, cols, rows, false, sink)
+    }
+
+    /// T36: the header's switch. A terminal bound to a chat keeps Claude Code: a built-in profile goes through
+    /// [`Self::set_terminal_mode`] (the chat's mode), anything else is refused. A plain one goes to
+    /// `TerminalStore::switch`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn switch_terminal(
+        &self,
+        project: &ProjectRef,
+        terminal_id: &str,
+        program: TerminalProgram,
+        profile: Option<&str>,
+        model: Option<&str>,
+        confirm: bool,
+        cols: u16,
+        rows: u16,
+        sink: Sink,
+    ) -> CortexResult<TerminalInfo> {
+        use crate::terminal::brains::Profile;
+        let terminals = self.terminals()?;
+        let record = terminals
+            .record(terminal_id)
+            .filter(|r| r.project_id.eq_ignore_ascii_case(&project.id))
+            .ok_or_else(|| CortexError::NotFound("Terminal not found.".into()))?;
+        if record.chat_id.is_some() {
+            // A built-in mode (or none) on Claude Code stays the chat's: its mode goes through the chat.
+            if program == TerminalProgram::Claude && model.is_none() {
+                match profile.map(|p| Profile::parse(p).ok_or(p)) {
+                    Some(Ok(Profile::Mode(m))) => {
+                        return self.set_terminal_mode(project, terminal_id, m, confirm, cols, rows, sink)
+                    }
+                    None => return terminals.reopen(project, terminal_id, cols, rows, false, sink),
+                    _ => {}
+                }
+            }
+            // Another brain, a user profile or a model: the terminal leaves the chat (which keeps its
+            // conversation). The choice is checked before anything stops.
+            let (p, _) = crate::terminal::brains::resolve_choice(
+                terminals.data_dir(),
+                &project.id,
+                program,
+                profile,
+                model,
+            )?;
+            terminals.check_choice(
+                &project.id,
+                terminals.starts_in_main_folder(&record),
+                program,
+                &p,
+                confirm,
+            )?;
+            if !terminals.stop_and_wait(terminal_id) {
+                return Err(CortexError::Conflict(
+                    "The terminal did not stop: try again.".into(),
+                ));
+            }
+            terminals.unlink_chat(terminal_id);
+            terminals.push_notice(
+                terminal_id,
+                crate::terminal::store::LEFT_CHAT.to_string(),
+            );
+        }
+        terminals.switch(project, terminal_id, program, profile, model, confirm, cols, rows, sink)
     }
 }
 
@@ -341,6 +424,11 @@ impl TerminalLifecycle for ChatTerminals {
         let Some(sid) = &record.claude_session_id else {
             return;
         };
+        // Review fix (T36 H1): a terminal on a profile of the user's runs the user's settings file, without
+        // Cortex's hooks: no chat could follow its turns, so it stays a plain terminal.
+        if record.user_profile().is_some() {
+            return;
+        }
         let Ok(terminals) = self.terminals() else {
             return;
         };
@@ -356,6 +444,8 @@ impl TerminalLifecycle for ChatTerminals {
             sid,
             Some(started_in),
             record.main_folder_write_confirmed,
+            // T36: a plain terminal in Full is the user's choice (bots never open one: `TerminalStore::open`).
+            started_in == ChatMode::Full,
         ) else {
             return;
         };

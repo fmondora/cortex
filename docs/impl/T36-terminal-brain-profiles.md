@@ -1,7 +1,7 @@
 # T36: Terminal brain picker, Full by default, profiles (I35)
 
 *Implementation spec, rev. 1, 14 Dec 2026. Common rules: `00-regole-comuni.md`. Source: `docs/improvements.md` I35
-(Francesco: «si», 14 Dec 2026). One round, terminal first. Chats, Sessions and bots keep their pickers for now.*
+(Francesco agreed, 14 Dec 2026). One round, terminal first. Chats, Sessions and bots keep their pickers for now.*
 
 ## 0. Decisions
 
@@ -42,6 +42,13 @@
    Claude resumes (`--resume`); any other switch starts a new conversation and says so. A terminal bound to a chat
    («Continue in terminal») keeps Claude Code; its profile is the chat's mode (as T24a), user profiles are not
    offered there.
+   *Changed in implementation:* a used plain Claude terminal becomes a chat at its first prompt (T10a), so
+   «keeps Claude Code» would lock the bar's picker after one line. A built-in mode still goes through the chat;
+   another brain, a user profile or a model makes the terminal leave the chat (the chat keeps its conversation,
+   the terminal gets a new session id), with one line.
+8. *Added in implementation:* a Full terminal that becomes a chat makes a Full chat
+   (`create_linked_in_mode(.., full_chosen)`), under T33's rule (the area's confirmation in the main folder,
+   never in bot mode); otherwise the chat, and the next restart, would drop to Read.
 
 ## 1. Acceptance
 

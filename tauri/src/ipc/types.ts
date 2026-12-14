@@ -309,6 +309,28 @@ export type Suggestion =
 
 export type TerminalProgram = 'shell' | 'claude' | 'codex' | 'grok' | 'qwen' | 'gemini'
 export const TERMINAL_PROGRAMS: TerminalProgram[] = ['shell', 'claude', 'codex', 'grok', 'qwen', 'gemini']
+
+/** T36: a brain of the terminal picker. `disabled`: the bundled engine probe refused it (with the reason). */
+export type BrainState = 'ready' | 'needsSignIn' | 'notInstalled' | 'disabled'
+/** T36: the inline fix: what to run or do (`signIn`, `install`, `why`). */
+export type BrainFix = { kind: 'signIn' | 'install' | 'why'; text: string }
+/** T36: a profile: `readOnly` / `plan` / `edit` / `full`, `default`, or the user's own `user:<name>`. */
+export type ProfileInfo = { id: string; label: string; user: boolean }
+export type BrainInfo = {
+  program: TerminalProgram
+  label: string
+  state: BrainState
+  reason: string | null
+  fix: BrainFix | null
+  models: string[]
+  profiles: ProfileInfo[]
+  defaultProfile: string
+}
+export type AreaDefault = { program: TerminalProgram; profile: string | null; model: string | null }
+export type TerminalBrains = { brains: BrainInfo[]; areaDefault: AreaDefault | null }
+/** T36: what the user picked (`null`: the area's remembered one, else the brain's default). `confirm`: the
+ *  main-folder confirmation (Full: once for the area; Edit: this tab). */
+export type BrainChoice = { profile?: string | null; model?: string | null; confirm?: boolean }
 export type TerminalRecord = {
   id: string
   projectID: string
@@ -327,6 +349,10 @@ export type TerminalRecord = {
   mainFolderWriteConfirmed?: boolean
   /** T29a: earlier Claude session ids (`/clear`, `/resume`), newest first, at most 5. Diagnosis only. */
   claudeSessionHistory?: string[]
+  /** T36: the user's own profile (`user:<name>`: a Claude settings file or a Codex profile). */
+  brainProfile?: string
+  /** T36: the model picked for a plain Claude terminal. */
+  brainModel?: string
   createdAt: string
   lastActivity: string
 }
@@ -843,11 +869,13 @@ const isAgentKind = oneOf<AgentKind>('claude', 'codex', 'qwen', 'gemini', 'grok'
 
 export const isTerminalRecord = (v: unknown): v is TerminalRecord =>
   isObj(v) &&
-  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode', 'mainFolderWriteConfirmed', 'claudeSessionHistory']) &&
+  only(v, ['id', 'projectID', 'title', 'program', 'workspace', 'claudeSessionUsed', 'createdAt', 'lastActivity'], ['claudeSessionID', 'chatID', 'stopReason', 'permissionMode', 'mainFolderWriteConfirmed', 'claudeSessionHistory', 'brainProfile', 'brainModel']) &&
+  (v.brainProfile === undefined || isStr(v.brainProfile)) &&
+  (v.brainModel === undefined || isStr(v.brainModel)) &&
   (v.claudeSessionHistory === undefined || (Array.isArray(v.claudeSessionHistory) && v.claudeSessionHistory.every(isStr))) &&
   (v.chatID === undefined || isStr(v.chatID)) &&
   (v.mainFolderWriteConfirmed === undefined || typeof v.mainFolderWriteConfirmed === 'boolean') &&
-  (v.permissionMode === undefined || v.permissionMode === 'readOnly' || v.permissionMode === 'plan' || v.permissionMode === 'edit') &&
+  (v.permissionMode === undefined || v.permissionMode === 'readOnly' || v.permissionMode === 'plan' || v.permissionMode === 'edit' || v.permissionMode === 'full') &&
   (v.stopReason === undefined || isStopReason(v.stopReason)) &&
   isStr(v.id) &&
   isStr(v.projectID) &&

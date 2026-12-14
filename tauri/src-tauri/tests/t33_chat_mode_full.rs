@@ -385,6 +385,7 @@ fn every_downgrade_writes_one_line_with_its_reason() {
             "11111111-2222-3333-4444-555555555555",
             Some(ChatMode::Edit),
             false,
+            false,
         )
         .unwrap();
     assert_eq!(
@@ -405,6 +406,7 @@ fn every_downgrade_writes_one_line_with_its_reason() {
             "11111111-2222-3333-4444-666666666666",
             Some(ChatMode::Full),
             true,
+            false,
         )
         .unwrap();
     assert_eq!(c2.mode, ChatMode::ReadOnly);

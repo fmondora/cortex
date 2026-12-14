@@ -93,6 +93,8 @@ import {
   type TerminalAppearance,
   type TerminalInfo,
   type TerminalProgram,
+  type BrainChoice,
+  type TerminalBrains,
   type TerminalSettings,
   type TerminalsLoad,
   type FileContent,
@@ -277,7 +279,11 @@ export type IpcClient = {
 
   listTerminals(projectId: string): Promise<TerminalsLoad>
   /** New terminal in the view's real grid; `force` = confirmed on a folder already being written. */
-  openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
+  openTerminal(projectId: string, program: TerminalProgram, workspace: ChatWorkspace, cols: number, rows: number, force: boolean, onData: OnTerminalData, choice?: BrainChoice): Promise<TerminalInfo>
+  /** T36: the picker's brains (state, fix, profiles, models) and the area's remembered choice. */
+  terminalBrains(projectId: string): Promise<TerminalBrains>
+  /** T36: the header's switch: another brain, profile or model, restarting the terminal in its tab. */
+  switchTerminal(projectId: string, id: string, program: TerminalProgram, choice: BrainChoice, cols: number, rows: number, onData: OnTerminalData): Promise<TerminalInfo>
   reopenTerminal(projectId: string, id: string, cols: number, rows: number, force: boolean, onData: OnTerminalData): Promise<TerminalInfo>
   /** T24a: a Claude terminal's permission mode; (re)starts Claude in it, in the same tab (a bound chat follows).
    *  Edit in the area's main folder needs `confirmMainFolderWrite` (otherwise `conflict`, nothing changes). */
@@ -662,8 +668,32 @@ export const tauriClient: IpcClient = {
   detectAgents: (force) => call<AgentInfo[]>('detect_agents', { force: force ?? null }),
 
   listTerminals: (projectId) => call<TerminalsLoad>('list_terminals', { projectId }),
-  openTerminal: (projectId, program, workspace, cols, rows, force, onData) =>
-    call<TerminalInfo>('open_terminal', { projectId, program, workspace, cols, rows, force, onData: bytesChannel(onData) }),
+  openTerminal: (projectId, program, workspace, cols, rows, force, onData, choice) =>
+    call<TerminalInfo>('open_terminal', {
+      projectId,
+      program,
+      workspace,
+      cols,
+      rows,
+      force,
+      profile: choice?.profile ?? null,
+      model: choice?.model ?? null,
+      confirm: choice?.confirm ?? null,
+      onData: bytesChannel(onData),
+    }),
+  terminalBrains: (projectId) => call<TerminalBrains>('terminal_brains', { projectId }),
+  switchTerminal: (projectId, id, program, choice, cols, rows, onData) =>
+    call<TerminalInfo>('switch_terminal', {
+      projectId,
+      id,
+      program,
+      profile: choice.profile ?? null,
+      model: choice.model ?? null,
+      confirm: choice.confirm ?? null,
+      cols,
+      rows,
+      onData: bytesChannel(onData),
+    }),
   reopenTerminal: (projectId, id, cols, rows, force, onData) => call<TerminalInfo>('reopen_terminal', { projectId, id, cols, rows, force, onData: bytesChannel(onData) }),
   setTerminalMode: (projectId, id, mode, confirmMainFolderWrite, cols, rows, onData) =>
     call<TerminalInfo>('set_terminal_mode', { projectId, id, mode, confirmMainFolderWrite, cols, rows, onData: bytesChannel(onData) }),

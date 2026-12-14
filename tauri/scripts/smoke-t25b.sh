@@ -864,6 +864,9 @@ ps = pj["steps"]
 ghs = next(s_ for s_ in ps if "gh release create" in s_.get("run", ""))
 chk(SIG_GREP in ghs["run"] and ghs["run"].index(SIG_GREP) < ghs["run"].index("gh release create"), "release: .sig version not checked (anchored) before gh release create")
 chk("--draft" in ghs["run"], "release: not a draft")
+# Auto-publish only on the exact opt-in: --draft is dropped only inside the `= true` test of RELEASE_AUTO_PUBLISH.
+chk(ghs.get("env", {}).get("AUTO_PUBLISH") == "${{ vars.RELEASE_AUTO_PUBLISH }}", "release: RELEASE_AUTO_PUBLISH not wired")
+chk('if [ "$AUTO_PUBLISH" = true ]; then FLAGS=""; fi' in ghs["run"] and ghs["run"].count('FLAGS=""') == 1, "release: the draft is dropped other than on RELEASE_AUTO_PUBLISH=true")
 chk("--prerelease" in ghs["run"] and "PRERELEASE" in ghs["run"], "release: prerelease not wired")
 lj = next(s_ for s_ in ps if "release-preflight.sh latest" in s_.get("run", ""))
 chk(lj.get("if") == "needs.build.outputs.latestJson == 'true' || needs.build.outputs.windowsUpdater == 'true'", "release: latest.json not gated on an eligible platform")

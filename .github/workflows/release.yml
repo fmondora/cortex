@@ -1,7 +1,8 @@
 # T25b: a v* tag builds a universal macOS Cortex and drafts a GitHub Release (docs/impl/T25-updates.md §3).
 # The logic is in tauri/scripts/release-preflight.sh (tested by tauri/scripts/smoke-t25b.sh); this file only wires it.
 # Each signing step runs only when its secrets exist; without them the draft is a prerelease with a
-# Cortex-X.Y.Z-universal-UNSIGNED.zip, no updater and no latest.json. Releases are always drafts: publishing is manual.
+# Cortex-X.Y.Z-universal-UNSIGNED.zip, no updater and no latest.json. Releases are drafts and publishing is manual,
+# unless the repository variable RELEASE_AUTO_PUBLISH is exactly `true`: then `publish` publishes the release at once.
 #
 # Review fix (round 2, H1): three jobs on three runners, so code that runs during the build can never reach a secret.
 #   build   (contents: read, no secret value): npm ci, the tests, `tauri build` of an ad-hoc-signed .app. npm
@@ -9,7 +10,8 @@
 #   sign    (contents: read, for the lockfile; T34 M7): only Apple's tools on the downloaded .app (codesign inside out, notarytool,
 #           stapler), tar, and the updater signer installed in this job from the lockfile with --ignore-scripts.
 #           No npm ci of the app, no cargo, no vite: nothing from the repo or the build runs here.
-#   publish (contents: write, no signing secret): latest.json and `gh release create --draft`.
+#   publish (contents: write, no signing secret): latest.json and `gh release create --draft` (no --draft with
+#           RELEASE_AUTO_PUBLISH=true).
 # The steps of one job share a runner ($GITHUB_ENV, $GITHUB_PATH, the disk), which is why the split is by job.
 # M3 (Francesco's setting, not wired here): a GitHub Environment `release` with a required reviewer and a «tags v*»
 # rule holding the secrets, referenced only by `sign` (`environment: release`), plus a ruleset on who creates v* tags.
@@ -904,6 +906,7 @@ jobs:
           UPDATER: ${{ needs.build.outputs.updater }}
           WIN_UPDATER: ${{ needs.build.outputs.windowsUpdater }}
           WIN_ARTIFACT: ${{ needs.build.outputs.windowsArtifact }}
+          AUTO_PUBLISH: ${{ vars.RELEASE_AUTO_PUBLISH }}
         run: |
           OUT="$RUNNER_TEMP/release"
           # Review fix (S4), T30b: every updater .sig must carry the version, checked again right before publishing;
@@ -914,6 +917,8 @@ jobs:
             [ -e "$SIG" ] || continue
             base64 -d < "$SIG" | grep -qE "(^|[[:space:]])version:${VERSION//./\\.}([[:space:]]|$)" || { echo "updater .sig without version:$VERSION: $(basename "$SIG")"; exit 1; }
           done
+          # A draft unless RELEASE_AUTO_PUBLISH is exactly `true`: a published release reaches every installed app.
           FLAGS="--draft"
+          if [ "$AUTO_PUBLISH" = true ]; then FLAGS=""; fi
           if [ "$PRERELEASE" = true ]; then FLAGS="$FLAGS --prerelease"; fi
           gh release create "$TAG" $FLAGS --repo "$GITHUB_REPOSITORY" --title "Cortex $VERSION" --notes-file "$OUT/release-notes.md" "$OUT"/assets/*

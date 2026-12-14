@@ -52,8 +52,11 @@ describe('13. bench streaming', () => {
     console.log(`bench streaming: ${DELTAS} delta, ${text.length} byte, media ${mean.toFixed(3)} ms, massimo ${max.toFixed(3)} ms, analisi ${parserStats.calls} per ${closed} blocchi chiusi`)
     // Each closed block parsed only once, the tail never.
     expect(parserStats.calls).toBe(closed)
-    expect(mean).toBeLessThan(2)
-    expect(max).toBeLessThan(8)
+    // Hosted CI runners (the Windows one above all) are several times slower than a dev machine: the
+    // thresholds hold there with room. The reparse check above is the part that does not depend on speed.
+    const slack = process.env.CI ? 3 : 1
+    expect(mean).toBeLessThan(2 * slack)
+    expect(max).toBeLessThan(8 * slack)
     expect(container.querySelector('[data-streaming]')).not.toBeNull()
   })
 

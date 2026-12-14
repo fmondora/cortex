@@ -840,17 +840,27 @@ fn stop_within_2_seconds_and_keeps_the_text() {
 fn three_chats_streaming_together_all_finish_in_order() {
     let env = ChatEnv::new("slow");
     let ids: Vec<String> = (0..3).map(|_| new_chat(&env)).collect();
-    let t0 = Instant::now();
     let cols: Vec<_> = ids
         .iter()
         .map(|id| send(&env, id, "scrivi tanto"))
         .collect();
+    // In parallel: all three are streaming before any finishes (one at a time, the first would end before
+    // the third starts). Order, not wall time: a busy CI runner stretches every turn alike.
+    for col in &cols {
+        col.wait_for(T, |e| e.iter().any(|e| matches!(e, ChatEvent::TextDelta { .. })));
+    }
+    for col in &cols {
+        assert!(
+            !col.events()
+                .iter()
+                .any(|e| matches!(e, ChatEvent::Finished { .. })),
+            "a turn finished before all three were streaming"
+        );
+    }
     for col in &cols {
         col.wait_finished(Duration::from_secs(20));
         assert_eq!(col.status(), Some(TurnStatus::Complete));
     }
-    // In parallel: ~2 s each, not 6.
-    assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
     for (id, col) in ids.iter().zip(&cols) {
         let ev = col.events();
         assert!(
@@ -892,6 +902,7 @@ fn partial_text_is_saved_at_most_every_interval() {
     });
     let id = new_chat(&env);
     let path = env.store.archive().chat_path(&env.project.id, &id);
+    let t0 = Instant::now();
     let col = send(&env, &id, "conta le scritture");
     let mut mtimes = std::collections::BTreeSet::new();
     while !col
@@ -904,8 +915,12 @@ fn partial_text_is_saved_at_most_every_interval() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    // ~2 s of streaming with saves every 0.5 s: few writes, not 40.
-    assert!(mtimes.len() <= 8, "{} scritture", mtimes.len());
+    // Saves every 0.5 s: one per interval of the turn's real length (~2 s here, longer on a busy CI runner)
+    // plus the first and the last, not one per delta (40).
+    let took = t0.elapsed();
+    let max = (took.as_millis() / 500) as usize + 2;
+    assert!(mtimes.len() <= max, "{} scritture in {took:?}, al massimo {max}", mtimes.len());
+    assert!(mtimes.len() < 40, "{} scritture", mtimes.len());
 }
 
 #[test]

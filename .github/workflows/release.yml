@@ -39,6 +39,14 @@
 # scripts, build.rs, vite) can never ride along or replace a signed asset. M7: `sign` and `sign-windows` check out
 # the lockfile, so they read contents (explicitly; nothing else). L14: RELEASE_WINDOWS unset builds Windows only
 # with Authenticode.
+#
+# T35 (docs/impl/T35-updates-in-about.md): the version comes from the tag (vMAJOR.MINOR.PATCH): overlay-version.json
+# for `tauri build`, the version in the Windows overlay, and scripts/stamp-version.py in each checkout that compiles
+# (Cargo.toml, Cargo.lock, package.json, package-lock.json). `npm run tauri` sets CFBundleVersion to the short commit
+# hash. The repository variable RELEASE_UNSIGNED_MAC_UPDATES=true (Francesco, no Apple certificate) gives the ad-hoc
+# macOS build the updater: `sign` then runs without any Apple step (no keychain, no codesign, no notarization) only to
+# tar the .app and sign it with the updater key; latest.json gets the macOS keys and the draft is not a prerelease.
+# Windows never gets an unsigned updater.
 name: Release
 
 on:
@@ -73,6 +81,8 @@ jobs:
       windowsOverlay: ${{ steps.pre.outputs.windowsOverlay }}
       # T30b: the draft is a prerelease when any platform is unsigned (§0.5).
       releasePrerelease: ${{ steps.pre.outputs.releasePrerelease }}
+      # T35: the ad-hoc macOS build gets the updater (RELEASE_UNSIGNED_MAC_UPDATES=true).
+      unsignedMacUpdates: ${{ steps.pre.outputs.unsignedMacUpdates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,7 +112,15 @@ jobs:
           HAS_TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE != '' }}
           HAS_WINDOWS_PFX: ${{ secrets.WINDOWS_PFX != '' }}
           HAS_WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD != '' }}
+          # T35: the opt-in for updates of an ad-hoc (not Apple-signed) macOS build.
+          RELEASE_UNSIGNED_MAC_UPDATES: ${{ vars.RELEASE_UNSIGNED_MAC_UPDATES }}
         run: zsh tauri/scripts/release-preflight.sh check "$RUNNER_TEMP/release"
+
+      # T35: the version from the tag in Cargo.toml, Cargo.lock, package.json and package-lock.json of this checkout.
+      - name: Version from the tag
+        env:
+          VERSION: ${{ steps.pre.outputs.version }}
+        run: python3 -I tauri/scripts/stamp-version.py "$VERSION"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -149,7 +167,7 @@ jobs:
         working-directory: tauri
         run: |
           OUT="$RUNNER_TEMP/release"
-          npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json"
+          npm run tauri -- build --ci --target universal-apple-darwin --bundles app --config "$OUT/overlay.json" --config "$OUT/overlay-version.json"
 
       - name: Package the .app
         run: |
@@ -171,7 +189,7 @@ jobs:
 
   sign:
     needs: build
-    if: needs.build.outputs.sign == 'true'
+    if: needs.build.outputs.sign == 'true' || needs.build.outputs.unsignedMacUpdates == 'true'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -187,11 +205,14 @@ jobs:
           SIGN: ${{ needs.build.outputs.sign }}
           NOTARIZE: ${{ needs.build.outputs.notarize }}
           UPDATER: ${{ needs.build.outputs.updater }}
+          UNSIGNED_MAC_UPDATES: ${{ needs.build.outputs.unsignedMacUpdates }}
+          OPT_IN: ${{ vars.RELEASE_UNSIGNED_MAC_UPDATES == 'true' }}
           HAS_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
           HAS_NOTARY: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_P8 != '' }}
           HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           [ "$SIGN" = "$HAS_CERT" ] || { echo "the build was made for sign=$SIGN, this job has sign=$HAS_CERT"; exit 1; }
+          if [ "$UNSIGNED_MAC_UPDATES" = true ] && { [ "$OPT_IN" != true ] || [ "$HAS_CERT" = true ]; }; then echo "the build was made for unsigned macOS updates, this job does not opt in"; exit 1; fi
           if [ "$NOTARIZE" = true ] && [ "$HAS_NOTARY" != true ]; then echo "notarization secrets missing in this job"; exit 1; fi
           if [ "$UPDATER" = true ] && [ "$HAS_UPDATER_KEY" != true ]; then echo "updater key missing in this job"; exit 1; fi
 
@@ -222,7 +243,9 @@ jobs:
           rm -f "$RUNNER_TEMP/cortex-certificate.p12"
 
       # Inside out: nested code first (frameworks, dylibs, helper executables), the bundle last.
+      # T35: skipped for the ad-hoc build with the opt-in (its ad-hoc signature from `build` stays).
       - name: Sign the .app (Developer ID, hardened runtime)
+        if: needs.build.outputs.sign == 'true'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
@@ -363,6 +386,12 @@ jobs:
             ~/.cargo/git
           key: release-cargo-windows-${{ hashFiles('tauri/src-tauri/Cargo.lock') }}
           restore-keys: release-cargo-windows-
+
+      # T35: the version from the tag, as in `build`.
+      - name: Version from the tag
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: python -I tauri/scripts/stamp-version.py $env:VERSION
 
       - name: npm ci
         working-directory: tauri

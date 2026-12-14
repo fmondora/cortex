@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --exclude src/test/bench.test.tsx --exclude src/test/files-bench.test.ts --exclude src/test/bots-bench.test.tsx && vitest run src/test/bench.test.tsx src/test/files-bench.test.ts src/test/bots-bench.test.tsx --no-file-parallelism",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

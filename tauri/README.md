@@ -4706,6 +4706,7 @@ review fix N8): a fork or a rename moves them together.
 | `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` | **variable** | T30: the Trusted Signing account's endpoint, name and certificate profile |
 | `WINDOWS_PFX`, `WINDOWS_PFX_PASSWORD` | secret | T30: the alternative, a `.pfx` (base64) and its password; never together with Trusted Signing |
 | `RELEASE_WINDOWS` | **variable** | T30: `false` skips every Windows job (the macOS release exactly as T25b); T34: unset builds Windows only with Authenticode, `true` builds it unsigned too |
+| `RELEASE_UNSIGNED_MAC_UPDATES` | **variable** | T35: `true` gives the ad-hoc (not Apple-signed) macOS build the updater; see below |
 
 **Decisions.**
 - **Three jobs, so no build code meets a secret** (round 2, H1). The steps of one job share a runner (its disk,
@@ -4757,7 +4758,23 @@ review fix N8): a fork or a rename moves them together.
 - Pushing a `v*` tag, then publishing the draft.
 - The repository's visibility. The endpoint must be reachable without a token.
 
-The versions in `tauri.conf.json` and `Cargo.toml` must be bumped together before tagging.
+**T35: the version comes from the tag** (`docs/impl/T35-updates-in-about.md`). `vMAJOR.MINOR.PATCH` only (no
+leading zeros, no suffix), or the preflight fails; nothing needs bumping before tagging. The build gets
+`overlay-version.json`, the Windows overlay the same `version`, and `scripts/stamp-version.py` writes it into
+`Cargo.toml`, `Cargo.lock`, `package.json` and `package-lock.json` of the CI checkout before the tests.
+`npm run tauri` goes through `scripts/tauri.mjs`, which sets CFBundleVersion to the short commit hash for every
+`build` and `bundle` (local ones too); `build.rs` embeds the same hash and the build date for About.
+
+**T35: updates for an ad-hoc macOS build (opt-in).** With the variable `RELEASE_UNSIGNED_MAC_UPDATES=true`, the
+updater key and `TAURI_UPDATER_PUBKEY`, and **no** Developer ID secrets, the macOS build gets the updater (S3
+amended for macOS only): `sign` runs with no Apple step at all, tars the ad-hoc `.app` and signs it with the
+updater key; `latest.json` gets the macOS keys; the draft is **not** a prerelease (so `releases/latest` finds it
+once published) and its notes start with «Not Apple-signed (ad-hoc build), not for distribution». The asset keeps
+its `-UNSIGNED` name. The minisign signature is the only protection of the update; the first install needs «Open
+Anyway» (System Settings › Privacy & Security), and Cortex must be moved to Applications before it is first
+opened (a translocated app cannot be replaced). Windows is unchanged: no updater without Authenticode, and an
+unsigned Windows installer in the same run (`RELEASE_WINDOWS=true`) makes the draft a prerelease again (the
+preflight warns).
 
 **Proven here, without GitHub.** `scripts/smoke-t25b.sh` (in `/tmp`, no network):
 - tag/version mismatches;

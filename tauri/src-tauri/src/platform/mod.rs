@@ -8,6 +8,7 @@
 //! - [`paths`]: home, data folder, trash, single-instance lock.
 //! - [`ipc`]: the local socket of a bot turn's MCP server.
 //! - [`pasteboard`]: the system pasteboard (T32a: files pasted in a chat).
+//! - [`update`]: the quarantine attribute and App Translocation (T35: updates of an ad-hoc build).
 
 pub mod fs_safety;
 pub mod ipc;
@@ -16,6 +17,7 @@ pub mod paths;
 pub mod process;
 pub mod secrets;
 pub mod ui;
+pub mod update;
 
 /// What a platform cannot do (yet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

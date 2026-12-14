@@ -29,7 +29,7 @@
 #                    silent install check.
 #   sign-windows     (id-token: write, contents: read for the lockfile; Authenticode + updater key): Authenticode on the installer, `signtool
 #                    verify /pa`, then the updater .sig with --app-version (signer from the lockfile,
-#                    --ignore-scripts, cli-win32-x64-msvc only); a .sig without version:X.Y.Z is refused.
+#                    --ignore-scripts, the CLI and its platform binaries only); a .sig without version:X.Y.Z is refused.
 # Each Windows sign job re-checks the build's decision from its own presence booleans and fails on a mismatch.
 # The Windows jobs wait for `build` (its outputs carry the decision) and run in parallel with `sign`.
 #
@@ -314,8 +314,10 @@ jobs:
           import json, os, sys
           s = sys.argv[1]
           full = json.load(open(os.path.join(s, "full-lock.json")))["packages"]
+          # Every platform binary of the CLI stays in the lock: npm 12 refuses a lock missing an optional
+          # dependency, and installs only the one matching this runner anyway.
           keep = {k: v for k, v in full.items()
-                  if k == "node_modules/@tauri-apps/cli" or k.startswith("node_modules/@tauri-apps/cli-darwin-")}
+                  if k == "node_modules/@tauri-apps/cli" or k.startswith("node_modules/@tauri-apps/cli-")}
           version = keep["node_modules/@tauri-apps/cli"]["version"]
           pkg = {"name": "cortex-updater-signer", "private": True, "dependencies": {"@tauri-apps/cli": version}}
           lock = {"name": pkg["name"], "lockfileVersion": 3, "requires": True,
@@ -719,7 +721,7 @@ jobs:
           s = sys.argv[1]
           full = json.load(open(os.path.join(s, "full-lock.json")))["packages"]
           keep = {k: v for k, v in full.items()
-                  if k in ("node_modules/@tauri-apps/cli", "node_modules/@tauri-apps/cli-win32-x64-msvc")}
+                  if k == "node_modules/@tauri-apps/cli" or k.startswith("node_modules/@tauri-apps/cli-")}
           version = keep["node_modules/@tauri-apps/cli"]["version"]
           pkg = {"name": "cortex-updater-signer", "private": True, "dependencies": {"@tauri-apps/cli": version}}
           lock = {"name": pkg["name"], "lockfileVersion": 3, "requires": True,

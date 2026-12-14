@@ -716,6 +716,9 @@ def fingerprint_t34(job):
             s_["run"] = s_["run"].replace("          # T35c (review N1): the whole version, not a prefix (1.2.3 must not match version:1.2.34).\n", "")
             s_["run"] = s_["run"].replace("# T35c (review N1): the whole version, not a prefix (1.2.3 must not match version:1.2.34).\n", "")
             s_["run"] = s_["run"].replace(SIG_GREP, 'grep -q "version:$VERSION"')
+            # v0.2.0: the signer lock keeps every platform binary of the CLI (npm 12), back to T34's darwin-only.
+            s_["run"] = s_["run"].replace('# Every platform binary of the CLI stays in the lock: npm 12 refuses a lock missing an optional\n# dependency, and installs only the one matching this runner anyway.\n', "")
+            s_["run"] = s_["run"].replace('k.startswith("node_modules/@tauri-apps/cli-")}', 'k.startswith("node_modules/@tauri-apps/cli-darwin-")}')
             s_["run"] = s_["run"].replace('\nif [ "$UNSIGNED_MAC_UPDATES" = true ] && { [ "$OPT_IN" != true ] || [ "$HAS_CERT" = true ]; }; then echo "the build was made for unsigned macOS updates, this job does not opt in"; exit 1; fi', "")
         if s_.get("name") == "Same signing decision as the build":
             s_["env"].pop("UNSIGNED_MAC_UPDATES", None); s_["env"].pop("OPT_IN", None)
@@ -855,7 +858,7 @@ if wks is not None:
     chk(w.get("if") == "needs.build.outputs.windowsUpdater == 'true'", "release: sign-windows: updater signing not gated on windowsUpdater")
     chk('Contains("version:$env:VERSION")' in w["run"], "release: sign-windows: .sig version not checked")
 signer_w = next((s_ for s_ in sws if "npm ci --ignore-scripts" in s_.get("run", "")), {})
-chk("cli-win32-x64-msvc" in signer_w.get("run", "") and "cli-darwin" not in signer_w.get("run", ""), "release: sign-windows: the signer is not cli-win32-x64-msvc only")
+chk('k.startswith("node_modules/@tauri-apps/cli-")' in signer_w.get("run", ""), "release: sign-windows: the signer lock is not the CLI and its platform binaries only")
 # publish
 ps = pj["steps"]
 ghs = next(s_ for s_ in ps if "gh release create" in s_.get("run", ""))
